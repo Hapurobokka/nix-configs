@@ -6,7 +6,6 @@
       inlayHints.enable = false;
       lightbulb.enable = true;
       lspconfig.enable = false;
-      trouble.enable = true;
       lspkind.enable = true;
     };
     formatter.conform-nvim = {
@@ -71,6 +70,7 @@
           ];
         };
       };
+      ruby.enable = true;
       typst = {
         enable = true;
         lsp.enable = true;

@@ -10,7 +10,6 @@
     kdePackages.okular
     inputs.zen-browser.packages.${pkgs.stdenv.hostPlatform.system}.default
     ghostty
-    kitty
     nicotine-plus
     easyeffects
     obsidian

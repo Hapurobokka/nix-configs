@@ -12,17 +12,13 @@
     godot
     kakoune
     javaPackages.compiler.temurin-bin.jdk-17
-    nixd
-    nixfmt
     nodejs_26
     podman-tui
     postman
     python313
     ruby_4_0
-    statix
     tree-sitter
     uv
-    vscode-fhs
     zed-editor-fhs
     (aspellWithDicts (
       dicts: with dicts; [

@@ -20,6 +20,7 @@
       emacs.enable = false;
       zen-browser.enable = true;
       ghostty.enable = false;
+      kitty.enable = false;
       fish.enable = false;
       helix.enable = false;
       hyprland.enable = false;

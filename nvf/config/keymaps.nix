@@ -2,7 +2,7 @@ _: {
   vim.keymaps = [
     {
       action = ":Pick grep_live<cr>";
-      key = "<leader>sg";
+      key = "<leader>ss";
       mode = "n";
       silent = true;
       desc = "Grep in all files";
@@ -51,7 +51,7 @@ _: {
     }
     {
       action = ":Oil<cr>";
-      key = "<leader>oe";
+      key = "<leader>of";
       mode = "n";
       silent = true;
       desc = "Open file explorer";
