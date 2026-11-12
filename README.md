@@ -57,7 +57,7 @@ nix eval --raw '.#homeConfigurations."hapu@nixos".activationPackage.drvPath' --n
 
 ```bash
 # Main Neovim configuration: nixcats/init.lua and nixcats/lua/
-nix build .#nvim
+nix build .#nixcats-nvim
 
 # Alternate configuration: nvf/config/ and nvf/lua/
 nix build .#nvf-nvim

@@ -2,7 +2,7 @@
 { pkgs, inputs, ... }:
 {
   home.packages = with pkgs; [
-    inputs.self.packages.${pkgs.stdenv.hostPlatform.system}.nvim
+    inputs.self.packages.${pkgs.stdenv.hostPlatform.system}.nvf-nvim
     bun
     cachix
     cargo

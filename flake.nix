@@ -48,7 +48,7 @@
         ./nvf/flake-modules.nix
       ];
       perSystem = { system, ... }: {
-        packages.nvim = inputs.nixcats.packages.${system}.nvim;
+        packages.nixcats-nvim = inputs.nixcats.packages.${system}.nvim;
       };
     };
 }
