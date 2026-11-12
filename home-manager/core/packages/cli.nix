@@ -29,6 +29,7 @@
       withNerdIcons = true;
     })
     lazygit
+    pandoc
     mediainfo
     mpc
     nb
