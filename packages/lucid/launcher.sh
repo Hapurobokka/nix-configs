@@ -11,6 +11,9 @@ case ${1:-} in
         printf 'Lucid %s (initial Nix port)\n' '@version@'
         exit 0
         ;;
+    --check-runtime)
+        exec python3 '@out@/libexec/lucid-check-runtime.py'
+        ;;
     --help)
         cat <<'HELP'
 Lucid — initial Nix package; no desktop integration is enabled automatically.
@@ -18,6 +21,7 @@ Lucid — initial Nix package; no desktop integration is enabled automatically.
 lucid [Quickshell options]    Start the shell (requires a Hyprland session).
 lucid ipc [IPC arguments]     Address this package's shell explicitly.
 lucid --explain               Explain the graphics backend without launching.
+lucid --check-runtime         Check libraries and QML without starting the shell.
 lucid-{lumen,lens,clock}      Open a bundled application.
 
 --help and --version do not start Quickshell or create configuration files.

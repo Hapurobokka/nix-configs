@@ -35,6 +35,8 @@ class PortTests(unittest.TestCase):
                                 .replace("@out@", str(cls.prefix))
                                 .replace("@version@", "test-version")
                                 .replace("@bash@/bin/bash", shutil.which("bash")))
+        (cls.prefix / "libexec").mkdir()
+        (cls.prefix / "libexec/lucid-check-runtime.py").write_text('print("mock runtime checker")\n')
         cls.fakebin = cls.base / "bin"
         cls.fakebin.mkdir()
         for name in ["qs", "quickshell"]:
@@ -70,6 +72,13 @@ class PortTests(unittest.TestCase):
                 self.assertEqual(result.returncode, 0, result.stderr)
                 self.assertFalse(self.config.exists())
                 self.assertFalse(self.log.exists())
+
+    def test_runtime_check_dispatch_does_not_launch_or_write(self):
+        result = self.launch("shell", "--check-runtime")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn("mock runtime checker", result.stdout)
+        self.assertFalse(self.config.exists())
+        self.assertFalse(self.log.exists())
 
     def test_explain_does_not_launch_or_write(self):
         result = self.launch("shell", "--explain")

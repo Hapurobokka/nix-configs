@@ -4,6 +4,7 @@
   fetchgit,
   makeWrapper,
   wrapGAppsHook3,
+  gobject-introspection,
   qt6,
   quickshell,
   python3,
@@ -18,6 +19,13 @@
   psmisc,
   jq,
   curl,
+  libarchive,
+  openssl,
+  qrencode,
+  systemd,
+  udisks2,
+  smartmontools,
+  zenity,
   glib,
   gtk3,
   gdk-pixbuf,
@@ -63,7 +71,8 @@ let
   ]);
   runtimeInputs = [
     python bash coreutils findutils gnugrep gnused gawk procps util-linux psmisc
-    jq curl glib networkmanager bluez pulseaudio pipewire wireplumber brightnessctl
+    jq curl libarchive openssl qrencode systemd udisks2 smartmontools zenity
+    librsvg glib networkmanager bluez pulseaudio pipewire wireplumber brightnessctl
     upower hyprland hyprpicker grim wf-recorder ffmpeg wl-clipboard wtype cliphist
     tesseract imagemagick cava songrec libnotify xdg-utils xdg-terminal-exec
     inotify-tools ffmpegthumbnailer libjpeg exiv2 fastfetch quickshell
@@ -87,6 +96,7 @@ stdenvNoCC.mkDerivation (finalAttrs: {
   nativeBuildInputs = [
     makeWrapper
     python3
+    gobject-introspection
     qt6.wrapQtAppsHook
     wrapGAppsHook3
   ];
@@ -114,6 +124,7 @@ stdenvNoCC.mkDerivation (finalAttrs: {
   dontWrapQtApps = true;
   dontWrapGApps = true;
   doCheck = true;
+  doInstallCheck = true;
 
   postPatch = ''
     python3 ${./patch-source.py} .
@@ -123,6 +134,9 @@ stdenvNoCC.mkDerivation (finalAttrs: {
     substituteInPlace Audio.qml \
       --replace-fail /usr/share/sounds/freedesktop/stereo/ \
         ${sound-theme-freedesktop}/share/sounds/freedesktop/stereo/
+    # Tests execute a few upstream scripts before install/fixup. Patch their
+    # interpreters now: /usr/bin/env is absent from the build sandbox.
+    PATH=${lib.makeBinPath [ python bash ]}:$PATH patchShebangs --host .
   '';
 
   checkPhase = ''
@@ -138,12 +152,18 @@ stdenvNoCC.mkDerivation (finalAttrs: {
     cp -r -- support/{cava,lucid,wallpaper,matugen} "$out/share/lucid/support/"
     # These are installer entry points, not part of an immutable application.
     rm -f "$out/share/lucid/installer.qml" "$out/share/lucid/lucidupdate/updater.py"
+    # Upstream includes an unused, empty shell.qml in the preferences directory.
+    # Fail closed if it ever becomes a real component rather than silently omit it.
+    test ! -s lucidprefs/shell.qml
+    rm "$out/share/lucid/lucidprefs/shell.qml"
     substitute ${./launcher.sh} "$out/libexec/lucid-launcher" \
       --subst-var-by out "$out" \
       --subst-var-by bash ${bash} \
       --subst-var-by version ${finalAttrs.version}
     chmod +x "$out/libexec/lucid-launcher"
-    PATH=${lib.makeBinPath [ python bash ]}:$PATH patchShebangs --host "$out/share/lucid"
+    substitute ${./check-runtime.py} "$out/libexec/lucid-check-runtime.py" \
+      --subst-var-by qmlimportscanner ${qt6.qtdeclarative}/libexec/qmlimportscanner \
+      --subst-var-by qmlcachegen ${qt6.qtdeclarative}/libexec/qmlcachegen
     runHook postInstall
   '';
 
@@ -155,6 +175,22 @@ stdenvNoCC.mkDerivation (finalAttrs: {
         --prefix PATH : ${lib.makeBinPath runtimeInputs} \
         "''${qtWrapperArgs[@]}" "''${gappsWrapperArgs[@]}"
     done
+  '';
+
+  installCheckPhase = ''
+    runHook preInstallCheck
+    checkHome=$(mktemp -d)
+    checkEnv=(env -i HOME="$checkHome"
+      XDG_CONFIG_HOME="$checkHome/config" XDG_CACHE_HOME="$checkHome/cache"
+      XDG_STATE_HOME="$checkHome/state" XDG_DATA_HOME="$checkHome/data"
+      LC_ALL=C.UTF-8)
+    for app in lucid lucid-lumen lucid-lens lucid-clock; do
+      "''${checkEnv[@]}" "$out/bin/$app" --version
+    done
+    "''${checkEnv[@]}" "$out/bin/lucid" --check-runtime
+    # Diagnostics must not generate preferences or other per-user files.
+    test -z "$(find "$checkHome" -mindepth 1 -print -quit)"
+    runHook postInstallCheck
   '';
 
   meta = {
