@@ -47,8 +47,9 @@
         ./home-manager/flake-module.nix
         ./nvf/flake-modules.nix
       ];
-      perSystem = { system, ... }: {
+      perSystem = { system, pkgs, ... }: {
         packages.nixcats-nvim = inputs.nixcats.packages.${system}.nvim;
+        packages.lucid = pkgs.callPackage ./packages/lucid { };
       };
     };
 }

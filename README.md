@@ -36,6 +36,7 @@ home-manager/
   media/                          MPD
 nixcats/                          Local flake and Lua for the main Neovim package
 nvf/                              Alternate Neovim flake module, config, and Lua
+packages/lucid/                   Experimental Lucid package; not enabled
 ```
 
 NixOS, Home Manager, and nvf use `import-tree` within their configured module
@@ -64,6 +65,12 @@ nix build .#nvf-nvim
 ```
 
 These build packages; they do not activate a NixOS or Home Manager generation.
+
+## Experimental Lucid package
+
+The flake exposes `.#lucid` as an initial, opt-in package, without replacing
+Noctalia or changing compositor startup. See [its packaging notes](packages/lucid/README.md)
+for compatibility boundaries, checks, and the remaining build/runtime work.
 
 ## Apply changes
 

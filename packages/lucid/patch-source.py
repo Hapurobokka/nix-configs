@@ -1,0 +1,170 @@
+"""Compatibility changes for the pinned Lucid source; never run its installer.
+
+All targeted replacements fail closed when upstream changes. This is an initial
+application port, not permission for Lucid to manage the rest of the desktop.
+"""
+
+from pathlib import Path
+import re
+import sys
+
+root = Path(sys.argv[1]).resolve()
+
+
+def replace(name, old, new, count=1):
+    path = root / name
+    text = path.read_text()
+    actual = text.count(old)
+    if actual != count:
+        raise RuntimeError(f"{name}: expected {count} matches, found {actual}: {old!r}")
+    path.write_text(text.replace(old, new))
+
+
+def guard(name, signature, variable):
+    replace(
+        name,
+        signature,
+        signature
+        + f'\n        // Nix owns this integration until explicitly enabled.\n'
+        + f'        if (Quickshell.env("{variable}") !== "1")\n'
+        + '            return;\n',
+    )
+
+
+# The fallback image is application data, not a writable configuration file.
+replace(
+    "Lockscreen.qml",
+    '(Quickshell.env("HOME") + "/.config/quickshell/assets/fallback.jpg")',
+    'Qt.resolvedUrl("assets/fallback.jpg").toString().replace("file://", "")',
+)
+
+# Quickshell's qs import root stays in the store. Only the JSON files that were
+# historically mixed into that root move into the per-user config directory.
+home = r'(?:Quickshell\.env\([\"\']HOME[\"\']\)|(?:\w+\.)+home)'
+config = re.compile(home + r'\s*\+\s*"/\.config/quickshell/([^\"]+)"')
+helper = re.compile(home + r'\s*\+\s*"/\.config/lucid/([\w-]+\.(?:py|sh))"')
+wallpaper = re.compile(
+    home + r'\s*\+\s*"/\.config/hypr/scripts/wallpaper/set-wallpaper\.sh"'
+)
+changed_configs = set()
+for path in sorted(root.rglob("*.qml")):
+    text = path.read_text()
+    text, count = config.subn(r'Quickshell.env("LUCID_CONFIG_HOME") + "/\1"', text)
+    if count:
+        changed_configs.add(str(path.relative_to(root)))
+    text = helper.sub(
+        r'Quickshell.env("LUCID_LIB_DIR") + "/support/lucid/\1"', text
+    )
+    text = wallpaper.sub(
+        'Quickshell.env("LUCID_LIB_DIR") + "/support/wallpaper/set-wallpaper.sh"', text
+    )
+    path.write_text(text)
+expected_configs = {
+    "Theme.qml", "lucidbar/Theme.qml", "Prefs.qml", "Alarms.qml", "Agenda.qml",
+    "Chrono.qml", "Widgets.qml", "DesktopIcons.qml", "lucidlumen/Lumen.qml",
+}
+if changed_configs != expected_configs:
+    raise RuntimeError(f"unexpected writable QML paths: {changed_configs ^ expected_configs}")
+replace(
+    "lucidprefs/AboutPage.qml",
+    'description: "~/.config/quickshell/lucidprefs/prefs.json"',
+    'description: Quickshell.env("LUCID_CONFIG_HOME") + "/lucidprefs/prefs.json"',
+)
+replace(
+    "lucidprefs/AboutPage.qml",
+    '["sh", "-c", "xdg-open ~/.config/quickshell/lucidprefs"]',
+    '["xdg-open", Quickshell.env("LUCID_CONFIG_HOME") + "/lucidprefs"]',
+)
+replace(
+    "support/lucid/lucid_palette.py",
+    'os.path.expanduser("~/.config/quickshell/lucidprefs/prefs.json")',
+    'os.path.join(os.environ["LUCID_CONFIG_HOME"], "lucidprefs/prefs.json")',
+)
+for name in ["support/lucid/matugen-options.sh", "support/wallpaper/set-wallpaper.sh"]:
+    replace(name, "$HOME/.config/quickshell/lucidprefs/prefs.json",
+            "$LUCID_CONFIG_HOME/lucidprefs/prefs.json")
+
+# Cava's immutable default config is shipped with the application.
+replace(
+    "lucidbar/Mpris.qml",
+    'Quickshell.env(\'HOME\') + "/.config/cava/quickshell.conf"',
+    'Quickshell.env("LUCID_LIB_DIR") + "/support/cava/quickshell.conf"',
+)
+
+# Do not let a background timer or an update button invoke the Arch installer.
+for signature in ["function check() {", "function checkBeta() {", "function launch(source) {"]:
+    replace("Updates.qml", signature, signature + '\n        // Updated through Nix, never through the Arch installer.\n        return;\n')
+replace("Prefs.qml", "property bool updateCheck: true", "property bool updateCheck: false")
+
+# These defaults protect Nix/Home Manager-owned settings. They are integration
+# boundaries, NOT a sandbox: GUI actions and system services still need review.
+for name, functions, variable in [
+    ("Env.qml", ["apply()", "buildShadowless()"], "LUCID_MANAGE_APPEARANCE"),
+    ("Glass.qml", ["apply()"], "LUCID_MANAGE_APPEARANCE"),
+    ("Glass.qml", ["writeRules()", "syncBorders()"], "LUCID_MANAGE_HYPRLAND"),
+    ("HyprConfig.qml", ["write()", "applySaved(reload, restoring, nudge)"], "LUCID_MANAGE_HYPRLAND"),
+    ("Monitors.qml", ["writeRules()"], "LUCID_MANAGE_HYPRLAND"),
+    ("Specials.qml", ["write()"], "LUCID_MANAGE_HYPRLAND"),
+    ("Startup.qml", ["write()"], "LUCID_MANAGE_HYPRLAND"),
+    ("Keybinds.qml", ["save(list)"], "LUCID_MANAGE_HYPRLAND"),
+    ("LiveWall.qml", ["sync()"], "LUCID_MANAGE_WALLPAPER"),
+    ("Idle.qml", ["apply()"], "LUCID_MANAGE_IDLE"),
+    ("NightLight.qml", ["flush()"], "LUCID_MANAGE_NIGHT_LIGHT"),
+    ("Lockscreen.qml", ["lock(settle)", "lockNow()"], "LUCID_ENABLE_LOCKING"),
+    ("luciddocks/Dock.qml", ["switchTheme(id)"], "LUCID_MANAGE_APPEARANCE"),
+    ("Templates.qml", ["renderAll()", "renderOnly(name)"], "LUCID_MANAGE_APPEARANCE"),
+]:
+    for function in functions:
+        guard(name, f"function {function} {{", variable)
+replace(
+    "HyprConfig.qml", "function buildCursorPlugin() {",
+    "function buildCursorPlugin() {\n        // A plugin must be built against NixOS's exact Hyprland package.\n        return;\n",
+)
+
+# PolkitAgent registers on construction; it has no enabled property in 0.3.2.
+replace("Polkit.qml", "readonly property bool registered: agent.isRegistered",
+        "readonly property bool registered: agentLoader.item ? agentLoader.item.isRegistered : false")
+replace(
+    "Polkit.qml",
+    "    PolkitAgent {\n        id: agent\n\n        onAuthenticationRequestStarted: root.begin(agent.flow)\n    }",
+    '''    Loader {
+        id: agentLoader
+        active: Quickshell.env("LUCID_MANAGE_POLKIT") === "1"
+        sourceComponent: Component {
+            PolkitAgent {
+                onAuthenticationRequestStarted: root.begin(flow)
+            }
+        }
+    }''',
+)
+replace("Polkit.qml", "if (agent.flow === null && root.open && !root.preview && !root.granted)",
+        "if ((!agentLoader.item || agentLoader.item.flow === null) && root.open && !root.preview && !root.granted)")
+
+# Do not register a competing Bluetooth pairing/OBEX agent by default.
+for name in ["BtAgent.qml", "BtReceive.qml"]:
+    replace(name, "readonly property bool active:",
+            'readonly property bool active: Quickshell.env("LUCID_MANAGE_BLUETOOTH") === "1" &&')
+
+# Script-side entry points can also rewrite app configs or install portal files.
+for name in ["apply-theme.sh", "apply-colour.sh", "set-mode.sh", "render-templates.sh",
+             "sync-starship.sh", "sync-sddm.sh", "setup-zen.sh"]:
+    path = root / "support/lucid" / name
+    text = path.read_text()
+    first, rest = text.split("\n", 1)
+    path.write_text(first + '\nif [ "${LUCID_MANAGE_APPEARANCE:-0}" != 1 ]; then\n'
+                    '    echo "Lucid appearance management is disabled in this initial Nix port." >&2\n'
+                    '    exit 1\nfi\n' + rest)
+path = root / "support/wallpaper/set-wallpaper.sh"
+first, rest = path.read_text().split("\n", 1)
+path.write_text(first + '\nif [ "${LUCID_MANAGE_WALLPAPER:-0}" != 1 ]; then\n'
+                '    echo "Lucid wallpaper management is disabled in this initial Nix port." >&2\n'
+                '    exit 1\nfi\n' + rest)
+replace("lucidlumen/lumen", "--portal) portal_on; exit 0 ;;",
+        '--portal) echo "Portal routing is managed by NixOS, not this launcher." >&2; exit 1 ;;')
+replace("lucidlumen/lumen", "--portal-off) portal_off; exit 0 ;;",
+        '--portal-off) echo "Portal routing is managed by NixOS, not this launcher." >&2; exit 1 ;;')
+replace(
+    "support/lucid/launch-shell.sh", "if [[ -x $sync_sddm ]]; then",
+    'if [[ ${LUCID_MANAGE_APPEARANCE:-0} == 1 && -x $sync_sddm ]]; then',
+)
+print("Applied Lucid Nix compatibility changes (preferences, helpers, integration guards).")
