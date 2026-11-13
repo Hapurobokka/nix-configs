@@ -1,4 +1,4 @@
-{ pkgs, lib, ... }:
+{ pkgs, ... }:
 {
   vim = {
     lsp = {
@@ -54,9 +54,14 @@
         treesitter.enable = true;
       };
       scala = {
-        enable = true;
+        enable = false;
         lsp.enable = true;
         treesitter.enable = true;
+      };
+      java = {
+        enable = true;
+        treesitter.enable = true;
+        lsp.enable = true;
       };
       python = {
         enable = true;
