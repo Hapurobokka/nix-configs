@@ -60,6 +60,7 @@
   libjpeg,
   exiv2,
   fastfetch,
+  awww,
 }:
 let
   python = python3.withPackages (ps: with ps; [
@@ -75,7 +76,7 @@ let
     librsvg glib networkmanager bluez pulseaudio pipewire wireplumber brightnessctl
     upower hyprland hyprpicker grim wf-recorder ffmpeg wl-clipboard wtype cliphist
     tesseract imagemagick cava songrec libnotify xdg-utils xdg-terminal-exec
-    inotify-tools ffmpegthumbnailer libjpeg exiv2 fastfetch quickshell
+    inotify-tools ffmpegthumbnailer libjpeg exiv2 fastfetch quickshell awww
   ];
 in
 stdenvNoCC.mkDerivation (finalAttrs: {

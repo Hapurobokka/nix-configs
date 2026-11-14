@@ -71,8 +71,10 @@ These build packages; they do not activate a NixOS or Home Manager generation.
 The flake exposes `.#lucid` and `homeModules.lucid`. This repository now selects
 Lucid for a short **unlocked Hyprland trial**, through Home Manager's
 Hyprland-session service. Noctalia remains installed and configured for niri.
-The changes are not activated automatically: apply Home Manager yourself, then
-log out and choose Hyprland again. No NixOS rebuild is needed for this trial.
+Still-image wallpaper selection/restoration is enabled separately, without
+palette generation or application recoloring. The changes are not activated by
+the agent: apply Home Manager yourself. For the initial shell switch, log out and
+choose Hyprland again. No NixOS rebuild is needed for this trial.
 
 **Locking remains disabled in the Hyprland trial; do not leave it unattended.**
 See [the trial, recovery and packaging notes](packages/lucid/README.md) for

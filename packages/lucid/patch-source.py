@@ -99,6 +99,14 @@ for name in ["support/lucid/matugen-options.sh", "support/wallpaper/set-wallpape
     replace(name, "$HOME/.config/quickshell/lucidprefs/prefs.json",
             "$LUCID_CONFIG_HOME/lucidprefs/prefs.json")
 
+# Explicit IPC automation/debugging uses the same apply path as the picker;
+# this avoids a second setter with different state/transition behavior.
+replace("luciddocks/Dock.qml", '        function wallpaper(): void {', '''        function setWallpaper(path: string): void {
+            dockWindow.applyWallpaper(path);
+        }
+
+        function wallpaper(): void {''')
+
 # Cava's immutable default config is shipped with the application.
 replace(
     "lucidbar/Mpris.qml",
@@ -129,11 +137,12 @@ for name, functions, variable in [
     ("Specials.qml", ["write()"], "LUCID_MANAGE_HYPRLAND"),
     ("Startup.qml", ["write()"], "LUCID_MANAGE_HYPRLAND"),
     ("Keybinds.qml", ["save(list)"], "LUCID_MANAGE_HYPRLAND"),
-    ("LiveWall.qml", ["sync()"], "LUCID_MANAGE_WALLPAPER"),
+    ("LiveWall.qml", ["sync()", "makeLockCopy()"], "LUCID_ENABLE_LIVE_WALLPAPER"),
     ("Idle.qml", ["apply()"], "LUCID_MANAGE_IDLE"),
     ("NightLight.qml", ["flush()"], "LUCID_MANAGE_NIGHT_LIGHT"),
     ("Lockscreen.qml", ["lock(settle)", "lockNow()"], "LUCID_ENABLE_LOCKING"),
     ("luciddocks/Dock.qml", ["switchTheme(id)"], "LUCID_MANAGE_APPEARANCE"),
+    ("luciddocks/Dock.qml", ["applyWallpaper(path, origin)"], "LUCID_MANAGE_WALLPAPER"),
     ("Templates.qml", ["renderAll()", "renderOnly(name)"], "LUCID_MANAGE_APPEARANCE"),
 ]:
     for function in functions:
@@ -182,6 +191,52 @@ first, rest = path.read_text().split("\n", 1)
 path.write_text(first + '\nif [ "${LUCID_MANAGE_WALLPAPER:-0}" != 1 ]; then\n'
                 '    echo "Lucid wallpaper management is disabled in this initial Nix port." >&2\n'
                 '    exit 1\nfi\n' + rest)
+# Wallpaper-only support: keep upstream image transitions/output rules, but
+# never derive a palette, recolor applications, or launch an untested video
+# player. The mode argument remains accepted for callers, without changing it.
+replace("support/wallpaper/set-wallpaper.sh", 'LUCID_DIR="$HOME/.config/lucid"',
+        'LUCID_DIR="${LUCID_CONFIG_HOME:-${XDG_CONFIG_HOME:-$HOME/.config}/lucid}"')
+replace("support/wallpaper/set-wallpaper.sh", 'WALLPAPER="${1:-}"', '''WALLPAPER="${1:-}"
+if [[ "$WALLPAPER" == --restore ]]; then
+    [[ -r "$HOME/.cache/current_wallpaper" ]] || exit 0
+    WALLPAPER=$(cat "$HOME/.cache/current_wallpaper")
+    if [[ -z "$WALLPAPER" || ! -f "$WALLPAPER" ]]; then
+        echo "Lucid: saved wallpaper is unavailable; leaving the background unchanged." >&2
+        exit 0
+    fi
+fi''')
+replace("support/wallpaper/set-wallpaper.sh",
+        '    LIVE="$WALLPAPER"',
+        '    echo "Lucid: video wallpapers are not supported by the static-wallpaper port." >&2\n    exit 1\n    LIVE="$WALLPAPER"')
+replace("support/wallpaper/set-wallpaper.sh", '''if ! "$WP_CLI" query &>/dev/null; then
+    "$WP_DAEMON" &>/dev/null &
+    sleep 0.5
+fi''', '''if ! "$WP_CLI" query &>/dev/null; then
+    "$WP_DAEMON" &>/dev/null &
+    ready=0
+    for ((attempt=0; attempt<100; attempt++)); do
+        if "$WP_CLI" query &>/dev/null; then ready=1; break; fi
+        sleep 0.05
+    done
+    if [[ "$ready" != 1 ]]; then
+        echo "Lucid: wallpaper daemon did not become ready." >&2
+        exit 1
+    fi
+fi''')
+replace("support/wallpaper/set-wallpaper.sh",
+        '|| { [[ -n "$out" ]] && echo "warning: could not set the wallpaper on $out" >&2; }',
+        '|| { echo "error: could not set the wallpaper on ${out:-all outputs}" >&2; return 1; }')
+replace("support/wallpaper/set-wallpaper.sh", '''if [[ "$MODE" == auto ]]; then
+    MODE=$("$LUCID_DIR/wallpaper-mode.sh" "$WALLPAPER" 2>/dev/null) || MODE=""
+    [[ "$MODE" == light || "$MODE" == dark ]] || MODE="$(cat "$CURRENT_MODE_FILE" 2>/dev/null || echo dark)"
+    [[ "$MODE" == light ]] || MODE=dark
+fi''', '# Nix wallpaper-only mode deliberately leaves the color mode unchanged.')
+replace("support/wallpaper/set-wallpaper.sh", '''printf '%s' "$MODE" > "$CURRENT_MODE_FILE"''',
+        '# Do not change current_mode: appearance is owned separately.')
+replace("support/wallpaper/set-wallpaper.sh",
+        '# the picture is up; everything below only re-derives colours, and that is what',
+        '# Nix wallpaper-only boundary: no palette generation or application writes.\nexit 0\n\n'
+        '# the picture is up; everything below only re-derives colours, and that is what')
 replace("lucidlumen/lumen", "--portal) portal_on; exit 0 ;;",
         '--portal) echo "Portal routing is managed by NixOS, not this launcher." >&2; exit 1 ;;')
 replace("lucidlumen/lumen", "--portal-off) portal_off; exit 0 ;;",

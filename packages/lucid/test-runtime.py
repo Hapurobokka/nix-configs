@@ -18,6 +18,7 @@ import tempfile
 parser = argparse.ArgumentParser(description=__doc__)
 parser.add_argument("--prepare", action="store_true", help="build the package and pinned test tools")
 parser.add_argument("--nested-hyprland", action="store_true")
+parser.add_argument("--wallpaper", action="store_true", help="test still-image picker, backend and restoration")
 parser.add_argument("--render-node", help="explicit /dev/dri/renderD* node; never a card device")
 args = parser.parse_args()
 if args.nested_hyprland != bool(args.render_node):
@@ -35,7 +36,8 @@ expression = '''let
   p = f.inputs.nixpkgs.legacyPackages.x86_64-linux;
 in {
   lucid = f.packages.x86_64-linux.lucid;
-  inherit (p) bubblewrap bash coreutils findutils dbus labwc hyprland mesa grim quickshell;
+  inherit (p) bubblewrap bash coreutils findutils dbus labwc hyprland mesa grim quickshell
+    awww imagemagick gnugrep;
 }'''
 if args.prepare:
     subprocess.run(["nix", "build", "--impure", "--no-link", "--no-write-lock-file", "--expr",
@@ -66,6 +68,50 @@ sh = paths["bash"] + "/bin/bash"
 lucid = paths["lucid"] + "/bin/lucid"
 hyprctl = paths["hyprland"] + "/bin/hyprctl"
 software = "export QT_QUICK_BACKEND=software" if not args.nested_hyprland else "export QSG_RHI_BACKEND=opengl"
+wallpaper_setup = f'''
+export LUCID_MANAGE_WALLPAPER=1 LUCID_ENABLE_LIVE_WALLPAPER=0
+mkdir -p "$HOME/wallpapers" "$HOME/.cache/quickshell" "$XDG_CONFIG_HOME/lucid/lucidprefs"
+printf '{{"seen":"%s"}}' "$(cat {paths['lucid']}/share/lucid/VERSION)" > "$HOME/.cache/quickshell/lucid-updates.json"
+cp {paths['lucid']}/share/lucid/assets/fallback.jpg "$HOME/wallpapers/00 startup.jpg"
+{paths['imagemagick']}/bin/magick -size 64x64 xc:'#eb6f92' "$HOME/wallpapers/01 selected.png"
+printf '%s' "$HOME/wallpapers/00 startup.jpg" > "$HOME/.cache/current_wallpaper"
+printf '%s' light > "$HOME/.cache/current_mode"
+printf '%s' matugen > "$HOME/.cache/current_theme"
+printf '%s' '{{"wallpaperFolder":"/home/test/wallpapers","autoColorMode":true}}' > "$XDG_CONFIG_HOME/lucid/lucidprefs/prefs.json"
+''' if args.wallpaper else ""
+wallpaper_test = f'''
+# The wrapper restored the saved image before the shell loaded.
+{paths['awww']}/bin/awww query > /test/wallpaper-restored.log
+grep -F '00 startup.jpg' /test/wallpaper-restored.log
+ipc launcher wallpaper
+sleep 1
+screenshot wallpaper-picker
+# Invoke the picker's exact apply function through typed IPC. No physical
+# input devices or focus/coordinate-dependent click simulation are needed.
+ipc launcher setWallpaper "$HOME/wallpapers/01 selected.png"
+for i in {{1..100}}; do
+    if [ "$(cat "$HOME/.cache/current_wallpaper")" = "$HOME/wallpapers/01 selected.png" ]; then break; fi
+    sleep 0.05
+done
+test "$(cat "$HOME/.cache/current_wallpaper")" = "$HOME/wallpapers/01 selected.png"
+ipc launcher close
+sleep 1.5
+{paths['awww']}/bin/awww query > /test/wallpaper-selected.log
+screenshot wallpaper
+# Simulate service teardown/restart, including its wallpaper daemon.
+kill "$shell_pid"; wait "$shell_pid" || true
+{paths['awww']}/bin/awww kill
+{lucid} >> /test/lucid.log 2>&1 &
+shell_pid=$!
+sleep 2
+kill -0 "$shell_pid"
+{paths['awww']}/bin/awww query > /test/wallpaper-restarted.log
+screenshot wallpaper-restarted
+test "$(cat "$HOME/.cache/current_mode")" = light
+test "$(cat "$HOME/.cache/current_theme")" = matugen
+test ! -e "$HOME/.cache/quickshell/matugen.json"
+test ! -e "$HOME/.cache/lucid-colours.want"
+''' if args.wallpaper else ""
 (work / "app-test.sh").write_text(f'''#!{sh}
 set -eu
 export QT_QPA_PLATFORM=wayland LUCID_RHI_BACKEND=opengl
@@ -90,6 +136,7 @@ trap finish EXIT
 mkdir -p "$XDG_CONFIG_HOME/lucid/lucidmoji" "$XDG_CONFIG_HOME/lucid/lucidkeys"
 printf '%s\\n' '{{"panelX":123,"panelY":45,"skinTone":1}}' > "$XDG_CONFIG_HOME/lucid/lucidmoji/state.json"
 printf '%s\\n' '{{"panelX":100,"panelY":30,"keySize":40}}' > "$XDG_CONFIG_HOME/lucid/lucidkeys/state.json"
+{wallpaper_setup}
 {lucid} > /test/lucid.log 2>&1 &
 shell_pid=$!
 sleep 2
@@ -125,6 +172,7 @@ ipc keyboard center
 sleep 0.5
 screenshot keyboard
 ipc keyboard close
+{wallpaper_test}
 for app in lumen lens clock; do
     case "$app" in
         lumen) argument="$HOME" ;;
@@ -143,7 +191,11 @@ for app in lumen lens clock; do
 done
 sleep 1
 kill -0 "$shell_pid"
-test -f "$XDG_CONFIG_HOME/lucid/luciddocks/wallpaper.json"
+if [ "${{LUCID_MANAGE_WALLPAPER:-0}}" = 1 ]; then
+    test -f "$XDG_CONFIG_HOME/lucid/luciddocks/wallpaper.json"
+else
+    test ! -e "$XDG_CONFIG_HOME/lucid/luciddocks/wallpaper.json"
+fi
 test -f "$XDG_CONFIG_HOME/lucid/lucidmoji/state.json"
 test -f "$XDG_CONFIG_HOME/lucid/lucidkeys/state.json"
 for owned in hypr kitty gtk-3.0 gtk-4.0 qt6ct fontconfig xdg-desktop-portal; do
@@ -225,7 +277,7 @@ if args.nested_hyprland:
     command.extend(["--ro-bind", "/sys", "/sys", "--dev-bind", args.render_node, args.render_node])
 command.extend(["--clearenv", "--setenv", "HOME", "/home/test", "--setenv", "USER", "hapu",
                 "--setenv", "LC_ALL", "C.UTF-8", "--setenv", "PATH",
-                ":".join(paths[name] + "/bin" for name in ["coreutils", "findutils", "dbus"]),
+                ":".join(paths[name] + "/bin" for name in ["coreutils", "findutils", "dbus", "gnugrep"]),
                 "--", paths["dbus"] + "/bin/dbus-run-session", "--config-file=/test/dbus.conf",
                 "--dbus-daemon=" + paths["dbus"] + "/bin/dbus-daemon", "--", sh, "/test/run.sh"])
 try:
@@ -265,6 +317,18 @@ for name in ["lucid", "lumen", "lens", "clock"]:
             failures.append(f"{name}: {line}")
         if "Write of " in line and "failed:" in line:
             failures.append(f"{name}: {line}")
+if args.wallpaper:
+    for name in ["wallpaper.png", "wallpaper-restarted.png"]:
+        image = work / name
+        if not image.exists():
+            failures.append(f"missing wallpaper screenshot: {name}")
+            continue
+        pixel = subprocess.run([paths["imagemagick"] + "/bin/magick", str(image),
+                                "-format", "%[pixel:p{5,5}]", "info:"],
+                               capture_output=True, text=True)
+        channels = [int(c) for c in re.findall(r"\d+", pixel.stdout)[:3]]
+        if pixel.returncode or len(channels) != 3 or any(abs(a - b) > 2 for a, b in zip(channels, [235, 111, 146])):
+            failures.append(f"wallpaper was not visibly selected/restored in {name}: {pixel.stdout}")
 if failures:
     print("FAIL:")
     for failure in failures[:20]:
@@ -278,5 +342,7 @@ if failures:
 print("PASS: shell stayed alive; launcher, settings, emoji and keyboard IPC worked.")
 print("PASS: Lumen, Lens and Clock loaded and opened windows in the private session.")
 print("PASS: mutable state persisted outside the store; no managed desktop settings were written.")
+if args.wallpaper:
+    print("PASS: picker's wallpaper apply path and cold-daemon restoration rendered the expected image; palette/mode stayed unchanged.")
 print("Screenshots:", ", ".join(path.name for path in sorted(work.glob("*.png"))))
 print("System services, network, audio, locking and physical outputs were deliberately unavailable.")

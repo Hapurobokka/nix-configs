@@ -63,6 +63,10 @@ fi
 mkdir -p "$LUCID_CONFIG_HOME"/{lucidprefs,lucidbar,lucidwidgets,luciddesktop,luciddocks,lucidmoji,lucidkeys}
 case $app in
     shell)
+        if [[ ${LUCID_MANAGE_WALLPAPER:-0} == 1 ]]; then
+            "$LUCID_LIB_DIR/support/wallpaper/set-wallpaper.sh" --restore \
+                || printf 'Lucid: saved wallpaper could not be restored; continuing shell startup.\n' >&2
+        fi
         exec "$LUCID_LIB_DIR/support/lucid/launch-shell.sh" -p "$LUCID_LIB_DIR/shell.qml" "$@"
         ;;
     lumen|lens|clock)

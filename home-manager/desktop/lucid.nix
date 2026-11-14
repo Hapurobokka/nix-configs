@@ -51,6 +51,13 @@ in
       '';
     };
 
+    wallpaper.enable = lib.mkEnableOption ''
+      static wallpaper selection and login restoration through Lucid's service.
+      Uses the packaged awww backend, without palette generation or application
+      recoloring. Video wallpapers remain unsupported. Applies only to the
+      Hyprland service, not other compositors or standalone invocations
+    '';
+
     systemd.enable = lib.mkEnableOption ''
       starting Lucid with Home Manager's hyprland-session.target. Requires
       Hyprland's Home Manager systemd integration. Remove the previous shell's
@@ -130,17 +137,18 @@ in
         ExecStart = "${lib.getExe' cfg.package "lucid"} -n";
         Restart = "on-failure";
         RestartSec = 3;
-        # Override inherited opt-ins. Those features require separate testing;
-        # installing this module must not silently grant them to the service.
-        Environment = map (name: "${name}=0") [
+        # Override inherited opt-ins. Wallpaper-only support is independent of
+        # the unvalidated appearance/compositor/locking integrations below.
+        Environment = [ "LUCID_MANAGE_WALLPAPER=${if cfg.wallpaper.enable then "1" else "0"}" ]
+          ++ map (name: "${name}=0") [
           "LUCID_MANAGE_APPEARANCE"
           "LUCID_MANAGE_HYPRLAND"
-          "LUCID_MANAGE_WALLPAPER"
           "LUCID_MANAGE_IDLE"
           "LUCID_MANAGE_NIGHT_LIGHT"
           "LUCID_MANAGE_POLKIT"
           "LUCID_MANAGE_BLUETOOTH"
           "LUCID_ENABLE_LOCKING"
+          "LUCID_ENABLE_LIVE_WALLPAPER"
         ];
       };
       Install.WantedBy = [ "hyprland-session.target" ];

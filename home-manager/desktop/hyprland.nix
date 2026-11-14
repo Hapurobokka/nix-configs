@@ -4,6 +4,7 @@
   programs.lucid = {
     enable = true;
     systemd.enable = true;
+    wallpaper.enable = true;
   };
 
   programs.hyprlock.enable = false;

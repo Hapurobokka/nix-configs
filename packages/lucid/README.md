@@ -5,8 +5,8 @@ shell for Hyprland, without running its Arch installer. The package alone does
 not enable a desktop shell. This repository's Home Manager configuration now
 selects Lucid for a short, unlocked **Hyprland trial**, while keeping Noctalia
 on niri. The prepared changes require explicit user activation and a fresh login.
-The package passes build checks and isolated headless runtime smoke tests. Live
-session integration and system-service behavior are not yet validated.
+The package passes build checks and isolated headless runtime smoke tests.
+Live system-service integration is not yet comprehensively validated.
 
 ## Source and dependencies
 
@@ -68,6 +68,7 @@ The module provides:
 | `programs.lucid.package` | Local package built with Home Manager's `pkgs` | Package used by every launcher and unit |
 | `programs.lucid.desktopEntries.enable` | `true` | Declarative `lucid.lumen`, `lucid.lens` and `lucid.clock` entries |
 | `programs.lucid.systemd.enable` | `false` | Start the shell with `hyprland-session.target` |
+| `programs.lucid.wallpaper.enable` | `false` | Still-image selection and login restoration, without recoloring |
 
 Desktop entries use the Nix wrappers and store-installed icons. They include
 Lumen's New Window action and Clock's alarms/timer/stopwatch/reminder actions.
@@ -106,11 +107,48 @@ does not stop other shells or eliminate a race with a competing autostart: remov
 the old Hyprland startup explicitly first. No service is started by evaluation
 or building this module's check.
 
-All eight desktop-management/locking gates below are explicitly set to `0` in
-the unit, overriding inherited environment opt-ins. The existing polkit agent,
+The unit explicitly sets the wallpaper gate from `programs.lucid.wallpaper.enable`
+and keeps every other management/locking/video gate at `0`, overriding inherited
+opt-ins. This host opts into wallpaper-only support. The existing polkit agent,
 portals, idle/locking setup and other declarative settings are not replaced.
 These safeguards do not validate live service integration or make unsupported
-appearance/wallpaper features work.
+appearance/video features work.
+
+### Wallpaper-only support
+
+`home-manager/desktop/hyprland.nix` enables `programs.lucid.wallpaper.enable = true`
+for this trial. Reapply Home Manager yourself to use it; the agent does not restart
+the running shell or change your current wallpaper. Since this host enables
+Home Manager's service switching, applying the update may restart Lucid.
+
+The package includes `awww` and `awww-daemon` from the existing nixpkgs pin. The
+picker retains upstream still-image transitions and per-monitor output rules.
+A selected image is saved in `~/.cache/current_wallpaper` and restored before the
+shell starts on the next login/service restart. Missing/deleted saved images are
+skipped without preventing shell startup. The daemon is started on demand;
+when spawned by Lucid it lives in the shell service's cgroup and ends when that
+service/session ends. An already-running backend is reused rather than stopped.
+
+Only the wallpaper stage runs: it does not derive a palette, change color mode,
+run matugen/pywal, recolor applications, or sync the login screen. Video selection
+is rejected with a diagnostic; video playback and lock-screen clip generation
+remain gated off. Enabling wallpaper support does not enable the appearance or
+Hyprland-configuration writers.
+
+After applying, select your image again. In the strip picker a side card is
+selected first; click the centered card to apply it. You can choose your own
+wallpaper folder in Settings → Theme. The optional upstream wallpaper collection
+is deliberately not downloaded. For explicit automation/debugging, this IPC
+method invokes the same guarded apply function as the picker:
+
+```sh
+lucid ipc call -- launcher setWallpaper '/absolute/path/to/your image.jpg'
+```
+
+The option applies to the Hyprland shell service, not global session variables
+or an independent Lumen/shell invocation on another compositor. Backend failures
+leave the last successfully applied wallpaper cache intact and are visible in
+`journalctl --user -u lucid.service`.
 
 ## Trying the prepared Hyprland configuration
 
@@ -155,8 +193,9 @@ lucid ipc show
 ```
 
 If another notification daemon owns the bus name, the startup guard deliberately
-skips Lucid. The appearance, wallpaper, compositor-management, polkit, Bluetooth,
-idle/night-light and locking gates remain off during this trial.
+skips Lucid. Only static wallpaper management is opted into during this trial.
+Appearance, compositor-management, polkit, Bluetooth, idle/night-light, locking
+and live-video gates remain off.
 
 ### Recovery
 
@@ -203,19 +242,21 @@ does not delete Lucid's mutable preferences.
   owns only its three application-menu entries.
 
 Automatic configuration writers and competing agents are off by default. The
-following environment variables are **development integration gates**, not
-supported feature switches. The optional Home Manager service keeps them off:
+following environment variables are **integration gates**, not a blanket
+permission to run the upstream installer. Only the static-wallpaper gate has a
+supported Home Manager opt-in; the other gates remain developmental and off:
 
 | Gate (enabled only with value `1`) | Boundary |
 |---|---|
 | `LUCID_MANAGE_APPEARANCE` | Environment/kitty appearance and theme/template scripts |
 | `LUCID_MANAGE_HYPRLAND` | Generated monitor, workspace, startup, keybind and window settings |
-| `LUCID_MANAGE_WALLPAPER` | Wallpaper script and live wallpaper synchronization |
+| `LUCID_MANAGE_WALLPAPER` | Still-image setting and restoration only; no palette stage |
 | `LUCID_MANAGE_IDLE` | Lucid's hypridle management |
 | `LUCID_MANAGE_NIGHT_LIGHT` | Scheduled night-light application |
 | `LUCID_MANAGE_POLKIT` | Creation/registration of Lucid's polkit agent |
 | `LUCID_MANAGE_BLUETOOTH` | Pairing and Bluetooth file-receiving agents |
 | `LUCID_ENABLE_LOCKING` | Lock entry points; off until PAM and unlock are validated |
+| `LUCID_ENABLE_LIVE_WALLPAPER` | Video player/lock-screen clip generation; unsupported and off |
 
 The cursor-plugin builder is always disabled: a future package must use the
 exact compositor build rather than compiling a plugin at runtime.
@@ -224,8 +265,8 @@ These guards are **not a sandbox**. Lucid still has access to the user's files,
 D-Bus services and compositor IPC. Some explicitly requested GUI operations can
 change live system settings. This is not yet a comprehensive XDG path conversion:
 upstream cache/state paths and parts of the palette helpers still use home-based
-paths. Theme/wallpaper helper composition and runtime behavior need further work;
-simply enabling the gates is not sufficient to make those features supported.
+paths. Theme/palette helper composition and video behavior need further work;
+simply enabling their gates is not sufficient to make those features supported.
 
 ## Checks without launching Lucid
 
@@ -262,7 +303,8 @@ session integration still require separate approval.
 The module's configuration matrix evaluates during `nix flake check --no-build`.
 It covers disabled no-op behavior, install-only mode, menu-entry opt-out, wrapper
 and package overrides, Hyprland-only service wiring, invalid session settings,
-and all disabled integration gates. To build the small isolated check explicitly:
+and the independent wallpaper opt-in with every other integration gate off.
+To build the small isolated check explicitly:
 
 ```sh
 nix build --no-link --no-write-lock-file .#checks.x86_64-linux.lucid-home-manager
@@ -308,6 +350,13 @@ QML reference/type errors or failed state writes. It verifies managed desktop
 settings are not written; GIO may create an empty GTK bookmarks directory.
 Logs, screenshots and a temporary-home snapshot are retained under the printed
 `/tmp/lucid-runtime-test.*` directory. All private processes end with the sandbox.
+
+Add `--wallpaper` to either test command to enable the private wallpaper test.
+It seeds a saved image and custom picker folder, verifies the picker opens,
+invokes its exact apply function through typed IPC, checks the rendered image's
+pixels, kills/restarts the private wallpaper daemon and shell, and verifies the
+selected image is restored. Color mode/palette and managed settings must stay
+unchanged. This mode retains three additional wallpaper screenshots.
 
 Both CPU-only labwc and nested Hyprland/OpenGL pass this smoke test. Missing
 network/audio/power/Bluetooth/portal services and missing first-run preference
