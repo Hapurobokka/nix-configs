@@ -19,8 +19,11 @@ parser = argparse.ArgumentParser(description=__doc__)
 parser.add_argument("--prepare", action="store_true", help="build the package and pinned test tools")
 parser.add_argument("--nested-hyprland", action="store_true")
 parser.add_argument("--wallpaper", action="store_true", help="test still-image picker, backend and restoration")
+parser.add_argument("--wallpaper-colors", action="store_true", help="also test real shell-only Matugen colors; implies --wallpaper")
 parser.add_argument("--render-node", help="explicit /dev/dri/renderD* node; never a card device")
 args = parser.parse_args()
+if args.wallpaper_colors:
+    args.wallpaper = True
 if args.nested_hyprland != bool(args.render_node):
     parser.error("--nested-hyprland and --render-node must be used together")
 if args.render_node and (not re.fullmatch(r"/dev/dri/renderD\d+", args.render_node)
@@ -69,7 +72,7 @@ lucid = paths["lucid"] + "/bin/lucid"
 hyprctl = paths["hyprland"] + "/bin/hyprctl"
 software = "export QT_QUICK_BACKEND=software" if not args.nested_hyprland else "export QSG_RHI_BACKEND=opengl"
 wallpaper_setup = f'''
-export LUCID_MANAGE_WALLPAPER=1 LUCID_ENABLE_LIVE_WALLPAPER=0
+export LUCID_MANAGE_WALLPAPER=1 LUCID_ENABLE_LIVE_WALLPAPER=0 LUCID_ENABLE_WALLPAPER_COLORS={1 if args.wallpaper_colors else 0}
 mkdir -p "$HOME/wallpapers" "$HOME/.cache/quickshell" "$XDG_CONFIG_HOME/lucid/lucidprefs"
 printf '{{"seen":"%s"}}' "$(cat {paths['lucid']}/share/lucid/VERSION)" > "$HOME/.cache/quickshell/lucid-updates.json"
 cp {paths['lucid']}/share/lucid/assets/fallback.jpg "$HOME/wallpapers/00 startup.jpg"
@@ -83,6 +86,9 @@ wallpaper_test = f'''
 # The wrapper restored the saved image before the shell loaded.
 {paths['awww']}/bin/awww query > /test/wallpaper-restored.log
 grep -F '00 startup.jpg' /test/wallpaper-restored.log
+if [ "$LUCID_ENABLE_WALLPAPER_COLORS" = 1 ]; then
+    cp "$HOME/.cache/quickshell/matugen.json" /test/palette-startup.json
+fi
 ipc launcher wallpaper
 sleep 1
 screenshot wallpaper-picker
@@ -98,6 +104,9 @@ ipc launcher close
 sleep 1.5
 {paths['awww']}/bin/awww query > /test/wallpaper-selected.log
 screenshot wallpaper
+if [ "$LUCID_ENABLE_WALLPAPER_COLORS" = 1 ]; then
+    cp "$HOME/.cache/quickshell/matugen.json" /test/palette-selected.json
+fi
 # Simulate service teardown/restart, including its wallpaper daemon.
 kill "$shell_pid"; wait "$shell_pid" || true
 {paths['awww']}/bin/awww kill
@@ -109,7 +118,11 @@ kill -0 "$shell_pid"
 screenshot wallpaper-restarted
 test "$(cat "$HOME/.cache/current_mode")" = light
 test "$(cat "$HOME/.cache/current_theme")" = matugen
-test ! -e "$HOME/.cache/quickshell/matugen.json"
+if [ "$LUCID_ENABLE_WALLPAPER_COLORS" = 1 ]; then
+    cp "$HOME/.cache/quickshell/matugen.json" /test/palette-restarted.json
+else
+    test ! -e "$HOME/.cache/quickshell/matugen.json"
+fi
 test ! -e "$HOME/.cache/lucid-colours.want"
 ''' if args.wallpaper else ""
 (work / "app-test.sh").write_text(f'''#!{sh}
@@ -329,6 +342,16 @@ if args.wallpaper:
         channels = [int(c) for c in re.findall(r"\d+", pixel.stdout)[:3]]
         if pixel.returncode or len(channels) != 3 or any(abs(a - b) > 2 for a, b in zip(channels, [235, 111, 146])):
             failures.append(f"wallpaper was not visibly selected/restored in {name}: {pixel.stdout}")
+if args.wallpaper_colors:
+    try:
+        first, selected, restored = [json.loads((work / f"palette-{stage}.json").read_text())
+                                     for stage in ["startup", "selected", "restarted"]]
+        if first["primary"] == selected["primary"]:
+            failures.append("Matugen colors did not change with the selected wallpaper")
+        if selected != restored or selected["source_color"].lower() != "#eb6f92":
+            failures.append("Matugen palette was not derived/restored from the selected image")
+    except (OSError, ValueError, KeyError) as error:
+        failures.append(f"could not validate Matugen palette snapshots: {error}")
 if failures:
     print("FAIL:")
     for failure in failures[:20]:
@@ -342,7 +365,9 @@ if failures:
 print("PASS: shell stayed alive; launcher, settings, emoji and keyboard IPC worked.")
 print("PASS: Lumen, Lens and Clock loaded and opened windows in the private session.")
 print("PASS: mutable state persisted outside the store; no managed desktop settings were written.")
-if args.wallpaper:
+if args.wallpaper_colors:
+    print("PASS: real Matugen shell colors followed the image and survived cold restoration; mode and app settings stayed unchanged.")
+elif args.wallpaper:
     print("PASS: picker's wallpaper apply path and cold-daemon restoration rendered the expected image; palette/mode stayed unchanged.")
 print("Screenshots:", ", ".join(path.name for path in sorted(work.glob("*.png"))))
 print("System services, network, audio, locking and physical outputs were deliberately unavailable.")

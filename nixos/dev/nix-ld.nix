@@ -17,6 +17,7 @@
       openssl
       curl
       expat
+      libxcb
     ];
   };
 }

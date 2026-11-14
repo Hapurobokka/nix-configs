@@ -10,6 +10,7 @@
   python3,
   bash,
   coreutils,
+  matugen,
   findutils,
   gnugrep,
   gnused,
@@ -71,7 +72,7 @@ let
     fonttools
   ]);
   runtimeInputs = [
-    python bash coreutils findutils gnugrep gnused gawk procps util-linux psmisc
+    python bash coreutils findutils gnugrep gnused gawk procps util-linux psmisc matugen
     jq curl libarchive openssl qrencode systemd udisks2 smartmontools zenity
     librsvg glib networkmanager bluez pulseaudio pipewire wireplumber brightnessctl
     upower hyprland hyprpicker grim wf-recorder ffmpeg wl-clipboard wtype cliphist
@@ -191,6 +192,7 @@ stdenvNoCC.mkDerivation (finalAttrs: {
     "''${checkEnv[@]}" "$out/bin/lucid" --check-runtime
     # Diagnostics must not generate preferences or other per-user files.
     test -z "$(find "$checkHome" -mindepth 1 -print -quit)"
+    python3 ${./.}/test-palette.py "$out/share/lucid" --matugen ${lib.getExe matugen}
     runHook postInstallCheck
   '';
 

@@ -201,6 +201,17 @@ elif [[ -n ${LUCID_TEST_OUTPUTS:-} ]]; then printf 'Monitor LUCID-TEST (ID 0):\\
         args = Path(self.env["LUCID_TEST_WALL_LOG"]).read_bytes().split(b"\0")[:-1]
         self.assertEqual(args[:2], [b"img", os.fsencode(image)])
 
+    def test_matugen_failure_does_not_undo_successful_wallpaper(self):
+        image, cache = self.wallpaper_fixture()
+        self.env.update(LUCID_ENABLE_WALLPAPER_COLORS="1", LUCID_LIB_DIR=str(self.lib))
+        result = self.wallpaper(str(image))
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn("colors could not be generated", result.stderr)
+        self.assertTrue(Path(self.env["LUCID_TEST_FORBIDDEN"]).exists())  # Mock Matugen ran.
+        self.assertEqual((cache / "current_wallpaper").read_text(), str(image))
+        self.assertEqual((cache / "quickshell/matugen.json").read_text(), '{"sentinel":true}')
+        self.assertEqual((cache / "current_mode").read_text(), "light")
+
     def test_wallpaper_restore_handles_missing_and_saved_images(self):
         self.env["LUCID_MANAGE_WALLPAPER"] = "1"
         self.assertEqual(self.wallpaper("--restore").returncode, 0)

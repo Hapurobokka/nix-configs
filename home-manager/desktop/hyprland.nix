@@ -5,6 +5,7 @@
     enable = true;
     systemd.enable = true;
     wallpaper.enable = true;
+    wallpaper.colors.enable = true;
   };
 
   programs.hyprlock.enable = false;

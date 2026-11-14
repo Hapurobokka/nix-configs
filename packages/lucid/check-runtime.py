@@ -25,7 +25,7 @@ commands = [
     "wf-recorder", "ffmpeg", "wl-copy", "wl-paste", "wtype", "cliphist",
     "tesseract", "magick", "cava", "songrec", "notify-send", "xdg-open",
     "xdg-terminal-exec", "inotifywait", "ffmpegthumbnailer", "jpegtran", "exiv2",
-    "fastfetch", "qs", "quickshell", "awww", "awww-daemon",
+    "fastfetch", "qs", "quickshell", "awww", "awww-daemon", "matugen",
 ]
 missing_commands = [name for name in commands if shutil.which(name) is None]
 for name in missing_commands:

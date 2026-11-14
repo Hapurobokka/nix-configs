@@ -53,9 +53,15 @@ in
 
     wallpaper.enable = lib.mkEnableOption ''
       static wallpaper selection and login restoration through Lucid's service.
-      Uses the packaged awww backend, without palette generation or application
-      recoloring. Video wallpapers remain unsupported. Applies only to the
+      Uses the packaged awww backend, without application recoloring.
+      Shell-only palette generation has its own wallpaper.colors.enable opt-in. Video wallpapers remain unsupported. Applies only to the
       Hyprland service, not other compositors or standalone invocations
+    '';
+
+    wallpaper.colors.enable = lib.mkEnableOption ''
+      wallpaper-derived Matugen colors for Lucid only. Requires wallpaper.enable;
+      writes only Lucid's palette/theme cache and never runs user Matugen
+      templates, application hooks, or the general appearance integration
     '';
 
     systemd.enable = lib.mkEnableOption ''
@@ -115,7 +121,12 @@ in
       };
     };
 
-    assertions = lib.optionals cfg.systemd.enable [
+    assertions = [
+      {
+        assertion = !cfg.wallpaper.colors.enable || cfg.wallpaper.enable;
+        message = "programs.lucid.wallpaper.colors.enable requires programs.lucid.wallpaper.enable.";
+      }
+    ] ++ lib.optionals cfg.systemd.enable [
       {
         assertion = config.wayland.windowManager.hyprland.enable
           && config.wayland.windowManager.hyprland.systemd.enable;
@@ -137,9 +148,12 @@ in
         ExecStart = "${lib.getExe' cfg.package "lucid"} -n";
         Restart = "on-failure";
         RestartSec = 3;
-        # Override inherited opt-ins. Wallpaper-only support is independent of
+        # Override inherited opt-ins. Wallpapers/shell colors are independent of
         # the unvalidated appearance/compositor/locking integrations below.
-        Environment = [ "LUCID_MANAGE_WALLPAPER=${if cfg.wallpaper.enable then "1" else "0"}" ]
+        Environment = [
+          "LUCID_MANAGE_WALLPAPER=${if cfg.wallpaper.enable then "1" else "0"}"
+          "LUCID_ENABLE_WALLPAPER_COLORS=${if cfg.wallpaper.colors.enable then "1" else "0"}"
+        ]
           ++ map (name: "${name}=0") [
           "LUCID_MANAGE_APPEARANCE"
           "LUCID_MANAGE_HYPRLAND"

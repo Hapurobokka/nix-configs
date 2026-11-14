@@ -33,6 +33,17 @@ let
     programs.lucid = { enable = true; systemd.enable = true; wallpaper.enable = true; };
     wayland.windowManager.hyprland.enable = true;
   };
+  colors = evaluate true {
+    programs.lucid = {
+      enable = true;
+      systemd.enable = true;
+      wallpaper = { enable = true; colors.enable = true; };
+    };
+    wayland.windowManager.hyprland.enable = true;
+  };
+  colorsWithoutWallpaper = evaluate true {
+    programs.lucid = { enable = true; wallpaper.colors.enable = true; };
+  };
   noHyprland = evaluate true {
     programs.lucid = { enable = true; systemd.enable = true; };
   };
@@ -59,6 +70,7 @@ let
   tests = {
     disabledByDefault = !disabled.programs.lucid.enable;
     wallpaperDisabledByDefault = !disabled.programs.lucid.wallpaper.enable;
+    colorsDisabledByDefault = !disabled.programs.lucid.wallpaper.colors.enable;
     disabledPackagesUnchanged = paths disabled.home.packages == paths baseline.home.packages;
     disabledServicesUnchanged = disabled.systemd.user.services == baseline.systemd.user.services;
     disabledFilesUnchanged = builtins.attrNames disabled.home.file == builtins.attrNames baseline.home.file;
@@ -98,7 +110,7 @@ let
       "LUCID_MANAGE_WALLPAPER=0" "LUCID_MANAGE_IDLE=0"
       "LUCID_MANAGE_NIGHT_LIGHT=0" "LUCID_MANAGE_POLKIT=0"
       "LUCID_MANAGE_BLUETOOTH=0" "LUCID_ENABLE_LOCKING=0"
-      "LUCID_ENABLE_LIVE_WALLPAPER=0"
+      "LUCID_ENABLE_LIVE_WALLPAPER=0" "LUCID_ENABLE_WALLPAPER_COLORS=0"
     ];
     wallpaperHasIndependentOptIn = lib.elem "LUCID_MANAGE_WALLPAPER=1" wallpaper.systemd.user.services.lucid.Service.Environment;
     wallpaperDoesNotEnableAppearance = lib.elem "LUCID_MANAGE_APPEARANCE=0" wallpaper.systemd.user.services.lucid.Service.Environment;
@@ -107,6 +119,13 @@ let
     wallpaperChangesOnlyItsOwnGate =
       lib.filter (value: !lib.hasPrefix "LUCID_MANAGE_WALLPAPER=" value) wallpaper.systemd.user.services.lucid.Service.Environment
       == lib.filter (value: !lib.hasPrefix "LUCID_MANAGE_WALLPAPER=" value) unit.Service.Environment;
+    colorsAssertionsValid = valid colors;
+    colorsRequireWallpaper = !(builtins.tryEval colorsWithoutWallpaper).success;
+    colorsHaveIndependentOptIn = lib.elem "LUCID_ENABLE_WALLPAPER_COLORS=1" colors.systemd.user.services.lucid.Service.Environment;
+    colorsChangeOnlyTheirOwnGate =
+      lib.filter (value: !lib.hasPrefix "LUCID_ENABLE_WALLPAPER_COLORS=" value) colors.systemd.user.services.lucid.Service.Environment
+      == lib.filter (value: !lib.hasPrefix "LUCID_ENABLE_WALLPAPER_COLORS=" value) wallpaper.systemd.user.services.lucid.Service.Environment;
+    colorsDoNotChangeSessionEnvironment = colors.home.sessionVariables == wallpaper.home.sessionVariables;
     customPackageUsedForInstallation = lib.elem (toString pkgs.hello) (paths custom.home.packages);
     customPackageUsedForDesktopEntries = custom.xdg.desktopEntries."lucid.lumen".exec == "${pkgs.hello}/bin/lucid-lumen %U";
     customPackageUsedForService = custom.systemd.user.services.lucid.Service.ExecStart == [ "${pkgs.hello}/bin/lucid -n" ];

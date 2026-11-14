@@ -39,6 +39,11 @@ if desktop_lister.exists():
     raise RuntimeError("upstream now provides list-desktop-files.py; review the port")
 desktop_lister.write_bytes(Path(__file__).with_name("list-desktop-files.py").read_bytes())
 desktop_lister.chmod(0o755)
+palette_helper = root / "support/lucid/wallpaper-palette.py"
+if palette_helper.exists():
+    raise RuntimeError("upstream now provides wallpaper-palette.py; review the port")
+palette_helper.write_bytes(Path(__file__).with_name("wallpaper-palette.py").read_bytes())
+palette_helper.chmod(0o755)
 legacy_app_scan = (
     'for d in "$HOME/.local/share/applications" '
     '"$HOME/.local/share/flatpak/exports/share/applications" '
@@ -213,8 +218,8 @@ first, rest = path.read_text().split("\n", 1)
 path.write_text(first + '\nif [ "${LUCID_MANAGE_WALLPAPER:-0}" != 1 ]; then\n'
                 '    echo "Lucid wallpaper management is disabled in this initial Nix port." >&2\n'
                 '    exit 1\nfi\n' + rest)
-# Wallpaper-only support: keep upstream image transitions/output rules, but
-# never derive a palette, recolor applications, or launch an untested video
+# Keep upstream image transitions/output rules, but route optional shell colors
+# through the isolated Matugen helper; never recolor apps or launch untested video
 # player. The mode argument remains accepted for callers, without changing it.
 replace("support/wallpaper/set-wallpaper.sh", 'LUCID_DIR="$HOME/.config/lucid"',
         'LUCID_DIR="${LUCID_CONFIG_HOME:-${XDG_CONFIG_HOME:-$HOME/.config}/lucid}"')
@@ -257,7 +262,11 @@ replace("support/wallpaper/set-wallpaper.sh", '''printf '%s' "$MODE" > "$CURRENT
         '# Do not change current_mode: appearance is owned separately.')
 replace("support/wallpaper/set-wallpaper.sh",
         '# the picture is up; everything below only re-derives colours, and that is what',
-        '# Nix wallpaper-only boundary: no palette generation or application writes.\nexit 0\n\n'
+        '# Nix boundary: optional shell palette only, never upstream app writers.\n'
+        'if [[ "${LUCID_ENABLE_WALLPAPER_COLORS:-0}" == 1 ]]; then\n'
+        '    "$LUCID_LIB_DIR/support/lucid/wallpaper-palette.py" "$WALLPAPER" \\\n'
+        '        || echo "warning: wallpaper applied, but Lucid colors could not be generated" >&2\n'
+        'fi\nexit 0\n\n'
         '# the picture is up; everything below only re-derives colours, and that is what')
 replace("lucidlumen/lumen", "--portal) portal_on; exit 0 ;;",
         '--portal) echo "Portal routing is managed by NixOS, not this launcher." >&2; exit 1 ;;')

@@ -75,7 +75,8 @@ The module provides:
 | `programs.lucid.package` | Local package built with Home Manager's `pkgs` | Package used by every launcher and unit |
 | `programs.lucid.desktopEntries.enable` | `true` | Declarative `lucid.lumen`, `lucid.lens` and `lucid.clock` entries |
 | `programs.lucid.systemd.enable` | `false` | Start the shell with `hyprland-session.target` |
-| `programs.lucid.wallpaper.enable` | `false` | Still-image selection and login restoration, without recoloring |
+| `programs.lucid.wallpaper.enable` | `false` | Still-image selection and login restoration, without app recoloring |
+| `programs.lucid.wallpaper.colors.enable` | `false` | Matugen wallpaper colors for Lucid only; requires wallpaper support |
 
 Desktop entries use the Nix wrappers and store-installed icons. They include
 Lumen's New Window action and Clock's alarms/timer/stopwatch/reminder actions.
@@ -114,17 +115,17 @@ does not stop other shells or eliminate a race with a competing autostart: remov
 the old Hyprland startup explicitly first. No service is started by evaluation
 or building this module's check.
 
-The unit explicitly sets the wallpaper gate from `programs.lucid.wallpaper.enable`
-and keeps every other management/locking/video gate at `0`, overriding inherited
-opt-ins. This host opts into wallpaper-only support. The existing polkit agent,
+The unit explicitly sets the wallpaper and shell-color gates from their options
+and keeps every unvalidated appearance/compositor/locking/video gate at `0`,
+overriding inherited opt-ins. This host opts into wallpapers and Lucid-only colors. The existing polkit agent,
 portals, idle/locking setup and other declarative settings are not replaced.
 These safeguards do not validate live service integration or make unsupported
 appearance/video features work.
 
-### Wallpaper-only support
+### Wallpapers and Lucid-only colors
 
 `home-manager/desktop/hyprland.nix` enables `programs.lucid.wallpaper.enable = true`
-for this trial. Reapply Home Manager yourself to use it; the agent does not restart
+and `programs.lucid.wallpaper.colors.enable = true` for this trial. Reapply Home Manager yourself to use it; the agent does not restart
 the running shell or change your current wallpaper. Since this host enables
 Home Manager's service switching, applying the update may restart Lucid.
 
@@ -136,11 +137,22 @@ skipped without preventing shell startup. The daemon is started on demand;
 when spawned by Lucid it lives in the shell service's cgroup and ends when that
 service/session ends. An already-running backend is reused rather than stopped.
 
-Only the wallpaper stage runs: it does not derive a palette, change color mode,
-run matugen/pywal, recolor applications, or sync the login screen. Video selection
-is rejected with a diagnostic; video playback and lock-screen clip generation
-remain gated off. Enabling wallpaper support does not enable the appearance or
-Hyprland-configuration writers.
+Wallpaper support alone does not generate colors. The separate `wallpaper.colors`
+opt-in uses pinned Matugen 4.2.0 in `--dry-run` mode with an explicit empty config:
+user templates, hooks, application reloads and wallpaper commands cannot run.
+Only the immutable bundled Quickshell color template is mapped from Matugen's
+JSON into `~/.cache/quickshell/matugen.json`, then `~/.cache/current_theme` is set
+to `matugen`. Lucid watches this palette and recolors itself and its bundled apps.
+GTK, Kitty, Starship, Hyprland settings and the login screen are not recolored.
+The saved dark/light mode is respected but never overwritten; invalid/absent
+mode falls back to dark. Scheme/contrast/source-color JSON preferences are read
+without sourcing user scripts. Failure preserves the previous palette, and
+superseded requests are discarded. Disabling colors stops generation without
+deleting the existing palette cache.
+
+Video selection is rejected with a diagnostic; video playback and lock-screen
+clip generation remain gated off. Neither wallpaper option enables the general
+appearance or Hyprland-configuration writers.
 
 After applying, select your image again. In the strip picker a side card is
 selected first; click the centered card to apply it. You can choose your own
@@ -200,7 +212,7 @@ lucid ipc show
 ```
 
 If another notification daemon owns the bus name, the startup guard deliberately
-skips Lucid. Only static wallpaper management is opted into during this trial.
+skips Lucid. Static wallpapers and isolated Matugen shell colors are opted into during this trial.
 Appearance, compositor-management, polkit, Bluetooth, idle/night-light, locking
 and live-video gates remain off.
 
@@ -250,14 +262,15 @@ does not delete Lucid's mutable preferences.
 
 Automatic configuration writers and competing agents are off by default. The
 following environment variables are **integration gates**, not a blanket
-permission to run the upstream installer. Only the static-wallpaper gate has a
-supported Home Manager opt-in; the other gates remain developmental and off:
+permission to run the upstream installer. Static wallpapers and isolated shell
+colors have supported Home Manager opt-ins; the other gates stay developmental:
 
 | Gate (enabled only with value `1`) | Boundary |
 |---|---|
 | `LUCID_MANAGE_APPEARANCE` | Environment/kitty appearance and theme/template scripts |
 | `LUCID_MANAGE_HYPRLAND` | Generated monitor, workspace, startup, keybind and window settings |
-| `LUCID_MANAGE_WALLPAPER` | Still-image setting and restoration only; no palette stage |
+| `LUCID_MANAGE_WALLPAPER` | Still-image setting/restoration; optional isolated shell colors |
+| `LUCID_ENABLE_WALLPAPER_COLORS` | Matugen dry-run JSON to Lucid's palette only; no app templates/hooks |
 | `LUCID_MANAGE_IDLE` | Lucid's hypridle management |
 | `LUCID_MANAGE_NIGHT_LIGHT` | Scheduled night-light application |
 | `LUCID_MANAGE_POLKIT` | Creation/registration of Lucid's polkit agent |
@@ -272,7 +285,7 @@ These guards are **not a sandbox**. Lucid still has access to the user's files,
 D-Bus services and compositor IPC. Some explicitly requested GUI operations can
 change live system settings. This is not yet a comprehensive XDG path conversion:
 upstream cache/state paths and parts of the palette helpers still use home-based
-paths. Theme/palette helper composition and video behavior need further work;
+paths. Upstream application-theme helper composition and video behavior need further work;
 simply enabling their gates is not sufficient to make those features supported.
 
 ## Checks without launching Lucid
@@ -310,7 +323,7 @@ session integration still require separate approval.
 The module's configuration matrix evaluates during `nix flake check --no-build`.
 It covers disabled no-op behavior, install-only mode, menu-entry opt-out, wrapper
 and package overrides, Hyprland-only service wiring, invalid session settings,
-and the independent wallpaper opt-in with every other integration gate off.
+and independent wallpaper/color opt-ins with unvalidated integration gates off.
 To build the small isolated check explicitly:
 
 ```sh
@@ -364,6 +377,12 @@ invokes its exact apply function through typed IPC, checks the rendered image's
 pixels, kills/restarts the private wallpaper daemon and shell, and verifies the
 selected image is restored. Color mode/palette and managed settings must stay
 unchanged. This mode retains three additional wallpaper screenshots.
+
+Use `--wallpaper-colors` instead (implies `--wallpaper`) to run real Matugen:
+startup, selected-image and cold-restart palettes must follow the image while
+mode and managed application settings stay unchanged. `test-palette.py` also
+runs during install checks with temporary homes and real Matugen, including
+hostile user templates/hooks, malformed preferences and failure preservation.
 
 Both CPU-only labwc and nested Hyprland/OpenGL pass this smoke test. Missing
 network/audio/power/Bluetooth/portal services and missing first-run preference
