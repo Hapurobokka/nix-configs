@@ -111,7 +111,8 @@ class PortTests(unittest.TestCase):
         self.assertEqual(result.returncode, 0, result.stderr)
         args = self.log.read_bytes().split(b"\0")[:-1]
         self.assertEqual(args, [b"-p", os.fsencode(self.lib / "shell.qml"), b"--no-duplicate"])
-        for directory in ["lucidprefs", "lucidbar", "lucidwidgets", "luciddesktop"]:
+        for directory in ["lucidprefs", "lucidbar", "lucidwidgets", "luciddesktop",
+                          "luciddocks", "lucidmoji", "lucidkeys"]:
             self.assertTrue((self.config / "lucid" / directory).is_dir())
         self.assertFalse((self.home / ".config/quickshell").exists())
 
@@ -131,6 +132,35 @@ class PortTests(unittest.TestCase):
             self.assertEqual(result.returncode, 1, name)
             self.assertIn("disabled", result.stderr, name)
         self.assertFalse((self.home / ".config").exists())
+
+    def test_relative_state_readers_and_writers_use_user_config(self):
+        for name, relative in [
+            ("lucidwidgets/ShortcutsWidget.qml", "luciddocks/pinned.json"),
+            ("lucidbar/Mpris.qml", "lucidbar/mpris_shazam.json"),
+            ("lucidmoji/Moji.qml", "lucidmoji/state.json"),
+            ("lucidmoji/Moji.qml", "lucidmoji/config.json"),
+            ("luciddocks/Dock.qml", "luciddocks/usage.json"),
+            ("luciddocks/Dock.qml", "luciddocks/wallpaper.json"),
+            ("luciddocks/Dock.qml", "luciddocks/pinned.json"),
+            ("lucidkeys/Keyboard.qml", "lucidkeys/state.json"),
+        ]:
+            self.assertIn('Quickshell.env("LUCID_CONFIG_HOME") + "/' + relative + '"',
+                          (self.lib / name).read_text())
+        # Read-only datasets must not be relocated with user preferences.
+        self.assertIn('Qt.resolvedUrl("./emoji.json")',
+                      (self.lib / "lucidmoji/Moji.qml").read_text())
+
+    def test_app_launchers_detach_before_quickshell_initializes(self):
+        for app in ["lumen", "lens", "clock"]:
+            text = (self.lib / f"lucid{app}/{app}").read_text()
+            self.assertIn('setsid qs -p "$entry" -n 9>&- &>/dev/null &', text)
+            self.assertNotIn('qs -p "$entry" -n -d', text)
+
+    def test_polkit_connections_target_the_optional_loader_item(self):
+        text = (self.lib / "Polkit.qml").read_text()
+        self.assertIn("target: agentLoader.item", text)
+        self.assertNotIn("target: agent\n", text)
+        self.assertNotIn("agent.flow", text)
 
     def test_source_syntax_and_immutable_helper_paths(self):
         for path in self.lib.rglob("*.py"):

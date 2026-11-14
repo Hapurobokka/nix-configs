@@ -60,7 +60,7 @@ if [[ $app != shell ]]; then
     done
 fi
 
-mkdir -p "$LUCID_CONFIG_HOME"/{lucidprefs,lucidbar,lucidwidgets,luciddesktop}
+mkdir -p "$LUCID_CONFIG_HOME"/{lucidprefs,lucidbar,lucidwidgets,luciddesktop,luciddocks,lucidmoji,lucidkeys}
 case $app in
     shell)
         exec "$LUCID_LIB_DIR/support/lucid/launch-shell.sh" -p "$LUCID_LIB_DIR/shell.qml" "$@"

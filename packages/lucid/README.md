@@ -3,7 +3,8 @@
 This packages [Lucid](https://github.com/Sn3akyy1/lucid), a Quickshell desktop
 shell for Hyprland, without running its Arch installer. It does **not** enable
 Lucid, replace Noctalia, install a Home Manager module, or alter either compositor.
-The package is build-validated, but its desktop behavior is not yet runtime-validated.
+The package passes build checks and isolated headless runtime smoke tests. Live
+session integration and system-service behavior are not yet validated.
 
 ## Source and dependencies
 
@@ -49,8 +50,10 @@ test after building, not a compositor autostart change.
 
 - Code and assets stay under `$out/share/lucid`. The launcher creates writable
   preference directories under `${XDG_CONFIG_HOME:-$HOME/.config}/lucid`, keeping
-  the upstream `lucidprefs/`, `lucidbar/`, `lucidwidgets/` and `luciddesktop/`
-  subdivisions. Bundled apps read the same shell preferences.
+  the upstream `lucidprefs/`, `lucidbar/`, `lucidwidgets/`, `luciddesktop/`,
+  `luciddocks/`, `lucidmoji/` and `lucidkeys/` subdivisions. Relative JSON writers
+  and their readers share these paths; bundled emoji/icon datasets stay in the
+  store. Bundled apps read the same shell preferences.
 - Runtime QML helper references point to the installed application, not scripts
   that an installer is expected to copy into `$HOME`.
 - Cava uses its packaged default configuration; XKB rules and sound effects use
@@ -58,6 +61,10 @@ test after building, not a compositor autostart change.
 - Script interpreters are patched before sandboxed tests. The introspection
   setup hook supplies GdkPixbuf/Rsvg typelibs to Python helpers. The unused,
   empty upstream `lucidprefs/shell.qml` placeholder is not installed.
+- Lumen/Lens/Clock detach using `setsid` before executing Quickshell, preserving
+  their no-duplicate/IPC reuse behavior. Quickshell's `-d` daemonization loses its
+  IPC socket with the pinned Quickshell/Qt combination; this also reproduces with
+  a minimal independent QML config. The launchers avoid that path.
 - Background update checks and installer-based update actions are disabled.
   The installer UI and Python updater are not installed.
 - Lumen's `--portal` and `--portal-off` actions refuse to rewrite portal routing.
@@ -118,4 +125,44 @@ application directories; the actual engine supplies those namespaces at runtime.
 These checks do not instantiate any QML components or start desktop services.
 They do not establish that QML types/properties behave correctly at runtime, that
 all optional features work, or that authentication/locking and live screen sharing
-are safe. Those remain separate, explicitly approved runtime validation work.
+are safe. The isolated tests below complement these checks, but live service and
+session integration still require separate approval.
+
+## Isolated runtime smoke tests
+
+These tests **run real GUI components**, but only inside a bubblewrap sandbox:
+
+```sh
+# CPU-only, headless labwc: no GPU or host compositor access.
+python3 packages/lucid/test-runtime.py --prepare
+
+# Nested Hyprland on a virtual 1280x720 output, using an explicit render node.
+# Confirm the render node belongs to the intended GPU before selecting it.
+python3 packages/lucid/test-runtime.py --prepare \
+  --nested-hyprland --render-node /dev/dri/renderD128
+```
+
+`--prepare` builds the package and pinned test tools without installing them,
+changing pins, activating anything, or creating a `result` link. Omit it when all
+outputs are cached. User namespaces must be available for bubblewrap; the test
+fails rather than falling back to the host session if isolation is unavailable.
+
+The sandbox has a fresh home/runtime directory, PID/network/IPC namespaces, a
+private D-Bus session with no service autoactivation, read-only store access,
+and no host display/audio/system-bus sockets. The optional nested test binds
+only the explicitly selected render node and read-only sysfs: no DRM card or
+input devices, physical outputs, host home, or live compositor sockets.
+
+The test opens the launcher, settings pages, emoji picker and keyboard through
+private IPC. It checks seeded keyboard/emoji preferences are read and modified
+on disk, opens Lumen/Lens/Clock windows, captures eight screenshots, and rejects
+QML reference/type errors or failed state writes. It verifies managed desktop
+settings are not written; GIO may create an empty GTK bookmarks directory.
+Logs, screenshots and a temporary-home snapshot are retained under the printed
+`/tmp/lucid-runtime-test.*` directory. All private processes end with the sandbox.
+
+Both CPU-only labwc and nested Hyprland/OpenGL pass this smoke test. Missing
+network/audio/power/Bluetooth/portal services and missing first-run preference
+files produce expected warnings in the sandbox. This does **not** verify real
+network/audio integration, NVIDIA offloading, authentication/unlocking, suspend,
+live portals/screen sharing, or the disabled appearance/configuration writers.

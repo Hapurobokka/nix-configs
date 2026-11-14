@@ -65,6 +65,21 @@ expected_configs = {
 }
 if changed_configs != expected_configs:
     raise RuntimeError(f"unexpected writable QML paths: {changed_configs ^ expected_configs}")
+# Other upstream state files use URLs relative to the application source.
+# Move writers and readers together; bundled emoji/icon data stays immutable.
+for name, old, relative in [
+    ("lucidwidgets/ShortcutsWidget.qml", '../luciddocks/pinned.json', 'luciddocks/pinned.json'),
+    ("lucidbar/Mpris.qml", './mpris_shazam.json', 'lucidbar/mpris_shazam.json'),
+    ("lucidmoji/Moji.qml", './state.json', 'lucidmoji/state.json'),
+    ("lucidmoji/Moji.qml", './config.json', 'lucidmoji/config.json'),
+    ("luciddocks/Dock.qml", './usage.json', 'luciddocks/usage.json'),
+    ("luciddocks/Dock.qml", './wallpaper.json', 'luciddocks/wallpaper.json'),
+    ("luciddocks/Dock.qml", './pinned.json', 'luciddocks/pinned.json'),
+    ("lucidkeys/Keyboard.qml", './state.json', 'lucidkeys/state.json'),
+]:
+    replace(name, f'Qt.resolvedUrl("{old}")',
+            f'Quickshell.env("LUCID_CONFIG_HOME") + "/{relative}"')
+
 replace(
     "lucidprefs/AboutPage.qml",
     'description: "~/.config/quickshell/lucidprefs/prefs.json"',
@@ -90,6 +105,13 @@ replace(
     'Quickshell.env(\'HOME\') + "/.config/cava/quickshell.conf"',
     'Quickshell.env("LUCID_LIB_DIR") + "/support/cava/quickshell.conf"',
 )
+
+# With the pinned Quickshell/Qt combination, -d loses the IPC socket even for a
+# minimal config. Detach before exec instead, preserving the no-duplicate flag
+# and upstream's lock/IPC reuse protocol without Qt's daemonization path.
+for name, count in [("lucidlumen/lumen", 2), ("lucidlens/lens", 1), ("lucidclock/clock", 1)]:
+    replace(name, 'qs -p "$entry" -n -d 9>&- &>/dev/null',
+            'setsid qs -p "$entry" -n 9>&- &>/dev/null &', count=count)
 
 # Do not let a background timer or an update button invoke the Arch installer.
 for signature in ["function check() {", "function checkBeta() {", "function launch(source) {"]:
@@ -139,6 +161,7 @@ replace(
 )
 replace("Polkit.qml", "if (agent.flow === null && root.open && !root.preview && !root.granted)",
         "if ((!agentLoader.item || agentLoader.item.flow === null) && root.open && !root.preview && !root.granted)")
+replace("Polkit.qml", "target: agent\n", "target: agentLoader.item\n")
 
 # Do not register a competing Bluetooth pairing/OBEX agent by default.
 for name in ["BtAgent.qml", "BtReceive.qml"]:
