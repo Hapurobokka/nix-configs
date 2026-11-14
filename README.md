@@ -36,7 +36,7 @@ home-manager/
   media/                          MPD
 nixcats/                          Local flake and Lua for the main Neovim package
 nvf/                              Alternate Neovim flake module, config, and Lua
-packages/lucid/                   Experimental Lucid package and checks; not enabled
+packages/lucid/                   Experimental Lucid package, integration and checks
 ```
 
 NixOS, Home Manager, and nvf use `import-tree` within their configured module
@@ -68,14 +68,15 @@ These build packages; they do not activate a NixOS or Home Manager generation.
 
 ## Experimental Lucid package
 
-The flake exposes `.#lucid` and `homeModules.lucid`. The Home Manager module is
-available automatically in this repository, but Lucid and its optional Hyprland
-service remain disabled. Enabling `programs.lucid.enable` installs the package
-and its application-menu entries; autostart requires a separate opt-in. Noctalia,
-niri and existing compositor startup are unchanged.
+The flake exposes `.#lucid` and `homeModules.lucid`. This repository now selects
+Lucid for a short **unlocked Hyprland trial**, through Home Manager's
+Hyprland-session service. Noctalia remains installed and configured for niri.
+The changes are not activated automatically: apply Home Manager yourself, then
+log out and choose Hyprland again. No NixOS rebuild is needed for this trial.
 
-See [the packaging and integration notes](packages/lucid/README.md) for options,
-isolated runtime tests and remaining live-service validation boundaries.
+**Locking remains disabled in the Hyprland trial; do not leave it unattended.**
+See [the trial, recovery and packaging notes](packages/lucid/README.md) for
+commands, shortcuts, checks and remaining live-service validation boundaries.
 
 ## Apply changes
 

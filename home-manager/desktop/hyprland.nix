@@ -1,5 +1,11 @@
 { ... }:
 {
+  # Short, unlocked Lucid trial. Noctalia remains installed/autostarted for niri.
+  programs.lucid = {
+    enable = true;
+    systemd.enable = true;
+  };
+
   programs.hyprlock.enable = false;
   services.hypridle.enable = false;
   services.hyprpolkitagent.enable = true;

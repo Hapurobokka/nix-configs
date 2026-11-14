@@ -1,9 +1,10 @@
 # Lucid: initial Nix package
 
 This packages [Lucid](https://github.com/Sn3akyy1/lucid), a Quickshell desktop
-shell for Hyprland, without running its Arch installer. It does **not** enable
-Lucid, replace Noctalia, or alter either compositor automatically. An optional
-Home Manager module is available below, but is disabled in this configuration.
+shell for Hyprland, without running its Arch installer. The package alone does
+not enable a desktop shell. This repository's Home Manager configuration now
+selects Lucid for a short, unlocked **Hyprland trial**, while keeping Noctalia
+on niri. The prepared changes require explicit user activation and a fresh login.
 The package passes build checks and isolated headless runtime smoke tests. Live
 session integration and system-service behavior are not yet validated.
 
@@ -44,17 +45,17 @@ relying on Quickshell's default configuration discovery. Other shell arguments
 are passed to Quickshell, with the package's configuration path supplied.
 
 **Do not launch the shell alongside Noctalia.** Both want notification and other
-session resources. Running this initial port should be a separate, supervised
-test after building, not a compositor autostart change.
+session resources. For the prepared trial, apply the Home Manager configuration
+and use a fresh Hyprland login rather than starting both shells in one session.
 
 ## Opt-in Home Manager integration
 
 The module at `home-manager/desktop/lucid.nix` is discovered automatically by this
-repository's existing import-tree scope. Both enable flags default to `false`;
-no Lucid options are enabled in the current host/user configuration.
+repository's existing import-tree scope. Both enable flags default to `false` in
+the reusable module. This host's `home-manager/desktop/hyprland.nix` explicitly
+enables both for the trial; this has not been activated by the coding agent.
 
-To install the package and its three application-menu entries, without starting
-the shell, a future configuration change can set:
+For install-only use, enable the package and leave `systemd.enable` disabled:
 
 ```nix
 programs.lucid.enable = true;
@@ -82,12 +83,12 @@ imports = [ inputs.nix-configs.homeModules.lucid ];
 programs.lucid.enable = true;
 ```
 
-### Optional Hyprland autostart — not enabled here
+### Optional Hyprland autostart
 
-**Do not enable this until a separately approved desktop-switching step.** First
-remove Noctalia's startup from the **Hyprland** session and stop that session's
-running shell before testing. Keep Noctalia available for niri; do not disable
-its package/module globally just to change Hyprland's shell.
+The prepared trial enables the service and removes Noctalia's startup from
+`hyprland.lua`. Noctalia's package/module and niri configuration are unchanged.
+When adapting this module elsewhere, remove the previous shell's **Hyprland**
+autostart first; do not globally remove Noctalia if niri still needs it.
 
 ```nix
 programs.lucid = {
@@ -110,6 +111,68 @@ the unit, overriding inherited environment opt-ins. The existing polkit agent,
 portals, idle/locking setup and other declarative settings are not replaced.
 These safeguards do not validate live service integration or make unsupported
 appearance/wallpaper features work.
+
+## Trying the prepared Hyprland configuration
+
+**This is an explicitly unlocked trial.** Lucid's locking remains disabled and
+Super+Shift+B is intentionally unbound. Do not leave the session unattended or
+rely on the Lock/Suspend UI to secure it. No idle manager or substitute locker is
+enabled. Use niri with Noctalia if you need the existing locking setup.
+
+From the repository root, record your current Home Manager generation, then
+apply the configuration yourself:
+
+```sh
+home-manager generations
+home-manager switch --flake '.#hapu@nixos'
+```
+
+This builds/applies the whole user configuration, including any earlier pending
+changes, not just Lucid. No NixOS rebuild is needed for this trial. Save your work,
+log out, and choose **Hyprland** again. The current Noctalia session is not stopped
+by the configuration edits. New Lucid bindings may not work during the interval
+between applying and logging back in; the terminal shortcut remains Super+E.
+
+| Shortcut | Action |
+|---|---|
+| Alt+Space | Toggle Lucid launcher |
+| Super+Space | Toggle control center |
+| Super+Shift+Space | Toggle settings |
+| Super+E | Kitty, unchanged |
+| Super+Y | Yazi in Kitty, unchanged |
+| Volume/mic keys | `wpctl` controls; volume increase capped at 100% |
+| Brightness keys | `brightnessctl`, using upstream Lucid's 5% steps |
+
+The existing media transport and screenshot bindings are unchanged. Explore
+Lumen, Lens and Clock through the application launcher or their commands.
+If the bar does not appear after a fresh login, inspect rather than starting a
+second shell blindly:
+
+```sh
+systemctl --user status lucid.service --no-pager
+journalctl --user -u lucid.service -b --no-pager -n 80
+lucid ipc show
+```
+
+If another notification daemon owns the bus name, the startup guard deliberately
+skips Lucid. The appearance, wallpaper, compositor-management, polkit, Bluetooth,
+idle/night-light and locking gates remain off during this trial.
+
+### Recovery
+
+Super+E still opens a terminal independently of Lucid. Stop the trial shell with:
+
+```sh
+systemctl --user stop lucid.service
+```
+
+To restore the previous live user configuration, run the prior generation's
+`/nix/store/...-home-manager-generation/activate` path shown by
+`home-manager generations`, then log out and back in. For an immediate panel
+while recovering, run `noctalia` only after Lucid has stopped. For a persistent
+source rollback, also revert/abandon the isolated trial change before applying
+this flake again; otherwise a later switch will select Lucid again. Rollback
+does not delete Lucid's mutable preferences.
 
 ## Compatibility changes
 
@@ -208,7 +271,9 @@ nix build --no-link --no-write-lock-file .#checks.x86_64-linux.lucid-home-manage
 This validates the generated desktop entries/icons and parses the generated unit.
 It tests the startup guard against synthetic Unix sockets and a private D-Bus
 with no activation services, including missing/stale environments, unavailable
-buses, and acquisition/release of the notification name. It does not run Lucid,
+buses, and acquisition/release of the notification name. It also executes the
+real Hyprland Lua configuration against a mock API to verify trial bindings and
+startup callbacks without executing their commands. It does not run Lucid,
 start/stop host services, or build/activate a full Home Manager generation.
 
 ## Isolated runtime smoke tests

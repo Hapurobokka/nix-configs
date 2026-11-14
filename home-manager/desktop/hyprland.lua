@@ -1,7 +1,7 @@
 local mod      = "SUPER"
 local terminal = "kitty"
 local fileMgr  = "kitty yazi"
-local ipc      = "noctalia msg"
+local ipc      = "lucid ipc call --"
 local web      = "firefox"
 local music    = "kitty"
 local discord  = "flatpak run com.discordapp.Discord"
@@ -143,12 +143,13 @@ hl.bind(mod .. " + SHIFT + Q", hl.dsp.window.close())
 hl.bind(mod .. " + SHIFT + C", hl.dsp.exit())
 
 -- Apps
-hl.bind("ALT + Space",         hl.dsp.exec_cmd(ipc .. " panel-toggle launcher"))
-hl.bind(mod .. " + Space",     hl.dsp.exec_cmd(ipc .. " panel-toggle control-center"))
+hl.bind("ALT + Space",         hl.dsp.exec_cmd(ipc .. " launcher toggle"))
+hl.bind(mod .. " + Space",     hl.dsp.exec_cmd(ipc .. " controlcentre toggle"))
+hl.bind(mod .. " + SHIFT + Space", hl.dsp.exec_cmd(ipc .. " settings toggle"))
 hl.bind(mod .. " + E",         hl.dsp.exec_cmd(terminal))
 hl.bind(mod .. " + T",         hl.dsp.exec_cmd(web))
 hl.bind(mod .. " + Y",         hl.dsp.exec_cmd(fileMgr))
-hl.bind(mod .. " + SHIFT + B", hl.dsp.exec_cmd(ipc .. "session lock"))
+-- No Super+Shift+B during this unlocked trial: Lucid locking remains disabled.
 hl.bind(mod .. " + B",         hl.dsp.exec_cmd(task_manager))
 
 -- Screenshots
@@ -156,14 +157,14 @@ hl.bind("Print",               hl.dsp.exec_cmd([[hyprshot -m region -o "$HOME/Im
 hl.bind(mod .. " + PRINT",     hl.dsp.exec_cmd([[hyprshot -m window -o "$HOME/Imágenes/Capturas de pantalla"]]))
 
 -- Volume
-hl.bind("XF86AudioRaiseVolume", hl.dsp.exec_cmd(ipc .. " volume-up"),   { locked = true, repeating = true })
-hl.bind("XF86AudioLowerVolume", hl.dsp.exec_cmd(ipc .. " volume-down"), { locked = true, repeating = true })
-hl.bind("XF86AudioMute",        hl.dsp.exec_cmd(ipc .. " volume-mute"), { locked = true, repeating = true })
+hl.bind("XF86AudioRaiseVolume", hl.dsp.exec_cmd("wpctl set-volume -l 1.0 @DEFAULT_AUDIO_SINK@ 5%+"), { locked = true, repeating = true })
+hl.bind("XF86AudioLowerVolume", hl.dsp.exec_cmd("wpctl set-volume @DEFAULT_AUDIO_SINK@ 5%-"), { locked = true, repeating = true })
+hl.bind("XF86AudioMute",        hl.dsp.exec_cmd("wpctl set-mute @DEFAULT_AUDIO_SINK@ toggle"), { locked = true, repeating = true })
 hl.bind("XF86AudioMicMute",     hl.dsp.exec_cmd("wpctl set-mute @DEFAULT_AUDIO_SOURCE@ toggle"), { locked = true, repeating = true })
 
 -- Brightness
-hl.bind("XF86MonBrightnessUp",   hl.dsp.exec_cmd(ipc .. " brightness-up"),   { locked = true, repeating = true })
-hl.bind("XF86MonBrightnessDown", hl.dsp.exec_cmd(ipc .. " brightness-down"), { locked = true, repeating = true })
+hl.bind("XF86MonBrightnessUp",   hl.dsp.exec_cmd("brightnessctl -e4 -n2 set 5%+"), { locked = true, repeating = true })
+hl.bind("XF86MonBrightnessDown", hl.dsp.exec_cmd("brightnessctl -e4 -n2 set 5%-"), { locked = true, repeating = true })
 
 -- Media
 hl.bind("XF86AudioNext",  hl.dsp.exec_cmd("playerctl next"),        { locked = true })
@@ -241,9 +242,9 @@ hl.workspace_rule({
   on_created_empty = discord
 })
 
+-- Lucid is started/stopped by the Home Manager Hyprland-session service.
 -- Startup
 hl.on("hyprland.start", function()
-  hl.exec_cmd("noctalia")
   hl.exec_cmd("emacs --daemon")
 end)
 

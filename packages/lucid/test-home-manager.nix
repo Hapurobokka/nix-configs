@@ -102,7 +102,7 @@ let
 in
 assert lib.assertMsg (failures == [ ]) "Lucid Home Manager checks failed: ${lib.concatStringsSep ", " failures}";
 pkgs.runCommand "lucid-home-manager-check" {
-  nativeBuildInputs = [ python pkgs.desktop-file-utils ];
+  nativeBuildInputs = [ python pkgs.desktop-file-utils pkgs.lua ];
   passthru = { inherit tests; };
 } ''
   ${lib.concatMapStringsSep "\n" (package: ''
@@ -113,6 +113,7 @@ pkgs.runCommand "lucid-home-manager-check" {
     ${unit.Service.ExecCondition} \
     ${service.xdg.configFile."systemd/user/lucid.service".source} \
     ${pkgs.dbus}/bin/dbus-daemon
+  lua ${./test-hyprland.lua} ${../../home-manager/desktop/hyprland.lua}
   mkdir -p "$out"
   printf '%s\n' '${builtins.toJSON tests}' > "$out/results.json"
 ''
