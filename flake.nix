@@ -50,6 +50,10 @@
       perSystem = { system, pkgs, ... }: {
         packages.nixcats-nvim = inputs.nixcats.packages.${system}.nvim;
         packages.lucid = pkgs.callPackage ./packages/lucid { };
+        checks.lucid-home-manager = import ./packages/lucid/test-home-manager.nix {
+          inherit pkgs;
+          home-manager = inputs.home-manager;
+        };
       };
     };
 }

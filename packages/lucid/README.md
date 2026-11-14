@@ -2,7 +2,8 @@
 
 This packages [Lucid](https://github.com/Sn3akyy1/lucid), a Quickshell desktop
 shell for Hyprland, without running its Arch installer. It does **not** enable
-Lucid, replace Noctalia, install a Home Manager module, or alter either compositor.
+Lucid, replace Noctalia, or alter either compositor automatically. An optional
+Home Manager module is available below, but is disabled in this configuration.
 The package passes build checks and isolated headless runtime smoke tests. Live
 session integration and system-service behavior are not yet validated.
 
@@ -46,6 +47,70 @@ are passed to Quickshell, with the package's configuration path supplied.
 session resources. Running this initial port should be a separate, supervised
 test after building, not a compositor autostart change.
 
+## Opt-in Home Manager integration
+
+The module at `home-manager/desktop/lucid.nix` is discovered automatically by this
+repository's existing import-tree scope. Both enable flags default to `false`;
+no Lucid options are enabled in the current host/user configuration.
+
+To install the package and its three application-menu entries, without starting
+the shell, a future configuration change can set:
+
+```nix
+programs.lucid.enable = true;
+```
+
+The module provides:
+
+| Option | Default | Effect when Lucid is enabled |
+|---|---|---|
+| `programs.lucid.package` | Local package built with Home Manager's `pkgs` | Package used by every launcher and unit |
+| `programs.lucid.desktopEntries.enable` | `true` | Declarative `lucid.lumen`, `lucid.lens` and `lucid.clock` entries |
+| `programs.lucid.systemd.enable` | `false` | Start the shell with `hyprland-session.target` |
+
+Desktop entries use the Nix wrappers and store-installed icons. They include
+Lumen's New Window action and Clock's alarms/timer/stopwatch/reminder actions.
+They do not declare MIME handlers or change defaults, install D-Bus activation
+services, or replace file-dialog portals. Existing NixOS portal routing stays
+in charge. The module does not write mutable preferences as Home Manager files.
+
+For other flakes, import this flake's `homeModules.lucid` output (using your own
+input name), then enable the same options:
+
+```nix
+imports = [ inputs.nix-configs.homeModules.lucid ];
+programs.lucid.enable = true;
+```
+
+### Optional Hyprland autostart — not enabled here
+
+**Do not enable this until a separately approved desktop-switching step.** First
+remove Noctalia's startup from the **Hyprland** session and stop that session's
+running shell before testing. Keep Noctalia available for niri; do not disable
+its package/module globally just to change Hyprland's shell.
+
+```nix
+programs.lucid = {
+  enable = true;
+  systemd.enable = true;
+};
+```
+
+The service requires Home Manager's Hyprland module and its systemd integration.
+It starts/stops with `hyprland-session.target`, not niri or the general graphical
+target. It runs in the foreground with no-duplicate protection and refuses to
+start without the imported Hyprland/Wayland environment and a live instance
+socket, or while another daemon owns `org.freedesktop.Notifications`. This guard
+does not stop other shells or eliminate a race with a competing autostart: remove
+the old Hyprland startup explicitly first. No service is started by evaluation
+or building this module's check.
+
+All eight desktop-management/locking gates below are explicitly set to `0` in
+the unit, overriding inherited environment opt-ins. The existing polkit agent,
+portals, idle/locking setup and other declarative settings are not replaced.
+These safeguards do not validate live service integration or make unsupported
+appearance/wallpaper features work.
+
 ## Compatibility changes
 
 - Code and assets stay under `$out/share/lucid`. The launcher creates writable
@@ -71,11 +136,12 @@ test after building, not a compositor autostart change.
   The application launchers also reject `--install`, `--default` and
   `--default-videos`, which would create desktop entries bypassing Nix wrappers.
   No desktop files, default MIME associations, D-Bus services or portal files
-  are installed by this package.
+  are installed by the standalone package; the optional Home Manager module
+  owns only its three application-menu entries.
 
 Automatic configuration writers and competing agents are off by default. The
-following environment variables are **development integration gates**, not a
-supported replacement for the missing NixOS/Home Manager integration:
+following environment variables are **development integration gates**, not
+supported feature switches. The optional Home Manager service keeps them off:
 
 | Gate (enabled only with value `1`) | Boundary |
 |---|---|
@@ -127,6 +193,23 @@ They do not establish that QML types/properties behave correctly at runtime, tha
 all optional features work, or that authentication/locking and live screen sharing
 are safe. The isolated tests below complement these checks, but live service and
 session integration still require separate approval.
+
+## Home Manager module checks
+
+The module's configuration matrix evaluates during `nix flake check --no-build`.
+It covers disabled no-op behavior, install-only mode, menu-entry opt-out, wrapper
+and package overrides, Hyprland-only service wiring, invalid session settings,
+and all disabled integration gates. To build the small isolated check explicitly:
+
+```sh
+nix build --no-link --no-write-lock-file .#checks.x86_64-linux.lucid-home-manager
+```
+
+This validates the generated desktop entries/icons and parses the generated unit.
+It tests the startup guard against synthetic Unix sockets and a private D-Bus
+with no activation services, including missing/stale environments, unavailable
+buses, and acquisition/release of the notification name. It does not run Lucid,
+start/stop host services, or build/activate a full Home Manager generation.
 
 ## Isolated runtime smoke tests
 

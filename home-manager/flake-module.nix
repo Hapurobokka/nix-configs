@@ -7,6 +7,8 @@ let
   };
 in
 {
+  flake.homeModules.lucid = ./desktop/lucid.nix;
+
   flake.homeConfigurations."hapu@nixos" = inputs.home-manager.lib.homeManagerConfiguration {
     inherit pkgs;
     modules = [
