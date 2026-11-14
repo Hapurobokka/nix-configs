@@ -4,7 +4,9 @@ Usage: python3 packages/lucid/test-port.py /path/to/unmodified/pinned/source
 """
 
 import ast
+import json
 import os
+import re
 from pathlib import Path
 import shutil
 import subprocess
@@ -250,6 +252,98 @@ elif [[ -n ${LUCID_TEST_OUTPUTS:-} ]]; then printf 'Monitor LUCID-TEST (ID 0):\\
         dock = (self.lib / "luciddocks/Dock.qml").read_text()
         self.assertIn('function setWallpaper(path: string): void {\n            dockWindow.applyWallpaper(path);', dock)
         self.assertIn('function applyWallpaper(path, origin) {\n        // Nix owns this integration until explicitly enabled.\n        if (Quickshell.env("LUCID_MANAGE_WALLPAPER") !== "1")', dock)
+
+    def desktop_file(self, root, filename, name, **fields):
+        path = root / "applications" / filename
+        path.parent.mkdir(parents=True, exist_ok=True)
+        entry = {"Type": "Application", "Name": name,
+                 "Exec": "touch " + str(self.home / "DO-NOT-LAUNCH")}
+        entry.update(fields)
+        path.write_text("[Desktop Entry]\n" + "\n".join(k + "=" + v for k, v in entry.items()) + "\n")
+        return path
+
+    def scan_apps(self, **overrides):
+        dock = (self.lib / "luciddocks/Dock.qml").read_text()
+        match = re.search(r'id: appScanner\s+command: (\[[^\n]+\])', dock)
+        self.assertIsNotNone(match)
+        env = dict(self.env, LUCID_LIB_DIR=str(self.lib),
+                   XDG_DATA_HOME=str(self.home / "user data"),
+                   XDG_DATA_DIRS=str(self.home / "system data"),
+                   XDG_CURRENT_DESKTOP="Hyprland")
+        for key, value in overrides.items():
+            if value is None:
+                env.pop(key, None)
+            else:
+                env[key] = value
+        # Execute the exact QML discovery pipeline, not a parallel test parser.
+        result = subprocess.run(json.loads(match[1]), env=env, cwd=self.home,
+                                capture_output=True, text=True)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertFalse((self.home / "DO-NOT-LAUNCH").exists())
+        self.assertFalse(self.config.exists())
+        return {parts[5]: parts for line in result.stdout.split("\n")
+                if len(parts := line.split("|")) >= 9 and parts[5].startswith("lucid-test-")}
+
+    def test_app_scanner_follows_nix_profile_and_desktop_symlinks(self):
+        store = self.home / "fake store" / "package"
+        entries = self.home / "desktop entries"
+        entry = self.desktop_file(entries, "lucid-test-lumen.desktop", "Lumen fixture",
+                                  Exec="/nix/store/example/bin/lucid-lumen %U")
+        self.desktop_file(entries, "lucid-test-lens.desktop", "Lens fixture")
+        (store / "share").mkdir(parents=True)
+        (store / "share/applications").symlink_to(entry.parent, target_is_directory=True)
+        profile = self.home / ".nix-profile"
+        profile.symlink_to(store, target_is_directory=True)
+        external = self.desktop_file(self.home / "other derivation", "source.desktop", "Clock fixture")
+        (entry.parent / "lucid-test-clock.desktop").symlink_to(external)
+        (entry.parent / "lucid-test-broken.desktop").symlink_to(self.home / "missing")
+        (entry.parent / "lucid-test-directory.desktop").mkdir()
+        rows = self.scan_apps(XDG_DATA_DIRS=str(profile / "share"))
+        self.assertEqual(set(rows), {"lucid-test-lumen", "lucid-test-lens", "lucid-test-clock"})
+        self.assertEqual(rows["lucid-test-lumen"][3], "/nix/store/example/bin/lucid-lumen")
+
+    def test_app_scanner_xdg_precedence_and_hidden_overrides(self):
+        user, first, second = (self.home / name for name in ["user data", "first data", "second data"])
+        for root, name in [(user, "User fixture"), (first, "First fixture"), (second, "Second fixture")]:
+            self.desktop_file(root, "lucid-test-duplicate.desktop", name)
+        for flag in ["Hidden", "NoDisplay"]:
+            filename = "lucid-test-" + flag + ".desktop"
+            self.desktop_file(user, filename, "Hidden fixture", **{flag: "true"})
+            self.desktop_file(first, filename, "Must stay hidden")
+        self.desktop_file(first, "lucid-test-order.desktop", "First fixture")
+        self.desktop_file(second, "lucid-test-order.desktop", "Second fixture")
+        rows = self.scan_apps(XDG_DATA_DIRS=f"{first}:{second}:{first}")
+        self.assertEqual(set(rows), {"lucid-test-duplicate", "lucid-test-order"})
+        self.assertEqual(rows["lucid-test-duplicate"][0], "User fixture")
+        self.assertEqual(rows["lucid-test-order"][0], "First fixture")
+
+    def test_app_scanner_home_fallback_and_invalid_dirs(self):
+        self.desktop_file(self.home / ".local/share", "lucid-test-fallback.desktop", "Fallback fixture")
+        self.desktop_file(self.home / "relative", "lucid-test-invalid.desktop", "Invalid fixture")
+        for data_home in [None, "", "relative"]:
+            with self.subTest(data_home=data_home):
+                rows = self.scan_apps(XDG_DATA_HOME=data_home,
+                                      XDG_DATA_DIRS=f":relative:{self.home / 'missing'}::")
+                self.assertEqual(set(rows), {"lucid-test-fallback"})
+
+    def test_app_scanner_keeps_visibility_and_desktop_actions(self):
+        root = self.home / "user data"
+        for key, fields in [("visible", {"OnlyShowIn": "Hyprland;"}),
+                            ("wrong-desktop", {"OnlyShowIn": "GNOME;"}),
+                            ("excluded", {"NotShowIn": "Hyprland;"}),
+                            ("not-an-app", {"Type": "Directory"})]:
+            self.desktop_file(root, "lucid-test-" + key + ".desktop", key, **fields)
+        action = self.desktop_file(root, "lucid-test-actions.desktop", "Action fixture", Actions="New;")
+        with action.open("a") as stream:
+            stream.write("[Desktop Action New]\nName=New Window\nExec=fixture --new %U\n")
+        rows = self.scan_apps()
+        self.assertEqual(set(rows), {"lucid-test-visible", "lucid-test-actions"})
+        self.assertEqual(rows["lucid-test-actions"][6], "New Window\x1ffixture --new")
+
+    def test_app_scanner_keeps_flatpak_fallback(self):
+        root = self.home / ".local/share/flatpak/exports/share"
+        self.desktop_file(root, "lucid-test-flatpak.desktop", "Flatpak fixture")
+        self.assertIn("lucid-test-flatpak", self.scan_apps())
 
     def test_video_wallpapers_and_players_stay_disabled(self):
         image, cache = self.wallpaper_fixture()

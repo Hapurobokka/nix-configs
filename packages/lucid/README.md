@@ -44,6 +44,13 @@ The package provides `lucid`, `lucid-lumen`, `lucid-lens` and `lucid-clock`.
 relying on Quickshell's default configuration discovery. Other shell arguments
 are passed to Quickshell, with the package's configuration path supplied.
 
+The launcher discovers applications in `$XDG_DATA_HOME/applications` (default
+`~/.local/share/applications`) and the `applications` directories in
+`$XDG_DATA_DIRS`, including symlinked Nix profiles. The first desktop filename
+wins, including user `Hidden`/`NoDisplay` overrides. Upstream's top-level scan,
+visibility filters, desktop actions and Flatpak/Snap fallbacks are retained;
+no mutable copies of Nix desktop entries are needed.
+
 **Do not launch the shell alongside Noctalia.** Both want notification and other
 session resources. For the prepared trial, apply the Home Manager configuration
 and use a fresh Hyprland login rather than starting both shells in one session.

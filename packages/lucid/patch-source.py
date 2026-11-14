@@ -5,6 +5,7 @@ application port, not permission for Lucid to manage the rest of the desktop.
 """
 
 from pathlib import Path
+import json
 import re
 import sys
 
@@ -30,6 +31,27 @@ def guard(name, signature, variable):
         + '            return;\n',
     )
 
+
+# Keep the upstream desktop-entry parser and its visibility/action handling.
+# Only replace enumeration: XDG roots can contain spaces and Nix symlinks.
+desktop_lister = root / "support/lucid/list-desktop-files.py"
+if desktop_lister.exists():
+    raise RuntimeError("upstream now provides list-desktop-files.py; review the port")
+desktop_lister.write_bytes(Path(__file__).with_name("list-desktop-files.py").read_bytes())
+desktop_lister.chmod(0o755)
+legacy_app_scan = (
+    'for d in "$HOME/.local/share/applications" '
+    '"$HOME/.local/share/flatpak/exports/share/applications" '
+    '/var/lib/flatpak/exports/share/applications /usr/local/share/applications '
+    '/usr/share/applications /var/lib/snapd/desktop/applications; '
+    'do [ -d "$d" ] && find "$d" -maxdepth 1 -name \'*.desktop\' -print0; done | '
+    'awk -v RS=\'\\0\' -F/ \'!seen[$NF]++ { printf "%s%c", $0, 0 }\' | '
+)
+replace(
+    "luciddocks/Dock.qml",
+    json.dumps(legacy_app_scan)[1:-1],
+    json.dumps('\"$LUCID_LIB_DIR/support/lucid/list-desktop-files.py\" | ')[1:-1],
+)
 
 # The fallback image is application data, not a writable configuration file.
 replace(

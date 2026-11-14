@@ -128,7 +128,7 @@ stdenvNoCC.mkDerivation (finalAttrs: {
   doInstallCheck = true;
 
   postPatch = ''
-    python3 ${./patch-source.py} .
+    python3 ${./.}/patch-source.py .
     substituteInPlace Xkb.qml \
       --replace-fail /usr/share/X11/xkb/rules/evdev.lst \
         ${xkeyboard-config}/share/X11/xkb/rules/evdev.lst
