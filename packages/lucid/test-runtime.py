@@ -18,12 +18,15 @@ import tempfile
 parser = argparse.ArgumentParser(description=__doc__)
 parser.add_argument("--prepare", action="store_true", help="build the package and pinned test tools")
 parser.add_argument("--nested-hyprland", action="store_true")
+parser.add_argument("--lucidshot", action="store_true", help="test real capture/clipboard and silent recording; requires nested Hyprland")
 parser.add_argument("--wallpaper", action="store_true", help="test still-image picker, backend and restoration")
 parser.add_argument("--wallpaper-colors", action="store_true", help="also test real shell-only Matugen colors; implies --wallpaper")
 parser.add_argument("--render-node", help="explicit /dev/dri/renderD* node; never a card device")
 args = parser.parse_args()
 if args.wallpaper_colors:
     args.wallpaper = True
+if args.lucidshot and not args.nested_hyprland:
+    parser.error("--lucidshot requires --nested-hyprland and its isolated render node")
 if args.nested_hyprland != bool(args.render_node):
     parser.error("--nested-hyprland and --render-node must be used together")
 if args.render_node and (not re.fullmatch(r"/dev/dri/renderD\d+", args.render_node)
@@ -40,8 +43,10 @@ expression = '''let
 in {
   lucid = f.packages.x86_64-linux.lucid;
   inherit (p) bubblewrap bash coreutils findutils dbus labwc hyprland mesa grim quickshell
-    awww imagemagick gnugrep;
+    awww imagemagick gnugrep jq wl-clipboard ffmpeg;
 }'''
+if args.lucidshot:
+    expression += ' // { drag = p.callPackage ./packages/lucid/test-drag.nix { }; }'
 if args.prepare:
     subprocess.run(["nix", "build", "--impure", "--no-link", "--no-write-lock-file", "--expr",
                     "builtins.attrValues (" + expression + ")"], cwd=repo, check=True)
@@ -70,6 +75,7 @@ hl.monitor({ output = "", mode = "1280x720@60", position = "auto", scale = 1 })
 sh = paths["bash"] + "/bin/bash"
 lucid = paths["lucid"] + "/bin/lucid"
 hyprctl = paths["hyprland"] + "/bin/hyprctl"
+session_timeout = 100 if args.lucidshot else 60
 software = "export QT_QUICK_BACKEND=software" if not args.nested_hyprland else "export QSG_RHI_BACKEND=opengl"
 wallpaper_setup = f'''
 export LUCID_MANAGE_WALLPAPER=1 LUCID_ENABLE_LIVE_WALLPAPER=0 LUCID_ENABLE_WALLPAPER_COLORS={1 if args.wallpaper_colors else 0}
@@ -125,8 +131,99 @@ else
 fi
 test ! -e "$HOME/.cache/lucid-colours.want"
 ''' if args.wallpaper else ""
+shot_setup = f'''
+export PULSE_SERVER=unix:/run/no-pulse-in-this-test
+mkdir -p "$XDG_CONFIG_HOME/lucid/lucidprefs" "$HOME/.cache/quickshell"
+prefs="$XDG_CONFIG_HOME/lucid/lucidprefs/prefs.json"
+[ -f "$prefs" ] || printf '{{}}' > "$prefs"
+{paths['jq']}/bin/jq '. + {{shotFolder:"/home/test/LucidShot captures",shotSaveFile:true,recordFolder:"/home/test/LucidShot recordings",recordCountdown:0,recordEncoder:"software",recordFps:10}}' "$prefs" > "$prefs.tmp"
+mv "$prefs.tmp" "$prefs"
+printf '{{"seen":"%s"}}' "$(cat {paths['lucid']}/share/lucid/VERSION)" > "$HOME/.cache/quickshell/lucid-updates.json"
+''' if args.lucidshot else ""
+shot_test = f'''
+# All commands below address the private compositor and its virtual output.
+folder="$HOME/LucidShot captures"
+wait_shots() {{
+    for i in {{1..100}}; do
+        n=$(find "$folder" -name '*.png' 2>/dev/null | wc -l)
+        [ "$n" -ge "$1" ] && return 0
+        sleep 0.05
+    done
+    return 1
+}}
+clipboard() {{
+    for i in {{1..100}}; do
+        if timeout -k 1 2 {paths['wl-clipboard']}/bin/wl-paste --type image/png > "/test/$1.tmp" 2>> /test/clipboard.log; then
+            size=$({paths['imagemagick']}/bin/magick identify -format '%wx%h' "/test/$1.tmp" 2>/dev/null || true)
+            if [ "$size" = "$2" ]; then mv "/test/$1.tmp" "/test/$1.png"; return 0; fi
+        fi
+        sleep 0.05
+    done
+    return 1
+}}
+status() {{ {lucid} ipc call -- snap status > "/test/shot-$1.json"; }}
+wait_overlay() {{
+    for i in {{1..100}}; do
+        status "$1"
+        {paths['jq']}/bin/jq -e '.open and .phase == "select" and .frame == [1280,720]' "/test/shot-$1.json" >/dev/null && return 0
+        sleep 0.05
+    done
+    return 1
+}}
+ipc screenshot full
+wait_shots 1
+clipboard shot-full-clipboard 1280x720
+cp "$folder"/*.png /test/shot-full.png
+# Keep a known, real bundled-app window at stable coordinates.
+{hyprctl} -j clients > /test/shot-clients.json
+address=$({paths['jq']}/bin/jq -er '[.[] | select(.class == "lucid.clock")][0].address' /test/shot-clients.json)
+{hyprctl} dispatch "hl.dsp.window.float({{action='set',window='address:$address'}})"
+{hyprctl} dispatch "hl.dsp.window.resize({{x=640,y=400,window='address:$address'}})"
+{hyprctl} dispatch "hl.dsp.window.move({{x=200,y=150,window='address:$address'}})"
+{hyprctl} dispatch "hl.dsp.focus({{window='address:$address'}})"
+sleep 0.5
+{hyprctl} -j clients | {paths['jq']}/bin/jq --arg a "$address" '.[] | select(.address == $a)' > /test/shot-window-client.json
+window_size=$({paths['jq']}/bin/jq -r '.size | map(tostring) | join("x")' /test/shot-window-client.json)
+ipc snap region
+wait_overlay region
+screenshot shot-region-overlay
+cp "$XDG_RUNTIME_DIR/lucid-shot"/freeze-*.png /test/shot-region-frozen.png
+{paths['drag'] if args.lucidshot else ''}/bin/wlrctl pointer move 300 250
+wait_shots 2
+clipboard shot-region 240x120
+{paths['imagemagick']}/bin/magick /test/shot-region-frozen.png -crop 240x120+300+250 +repage /test/shot-region-expected.png
+status region-done
+sleep 0.4
+{hyprctl} dispatch "hl.dsp.focus({{window='address:$address'}})"
+ipc snap window
+wait_overlay window
+screenshot shot-window-overlay
+{paths['drag'] if args.lucidshot else ''}/bin/wlrctl pointer click left
+wait_shots 3
+clipboard shot-window "$window_size"
+status window-done
+ipc snap close
+# No audio server/device is available; test only CPU-encoded private video.
+ipc recorder start
+sleep 1
+{lucid} ipc call -- recorder status > /test/shot-recorder-start.json
+for x in 600 620 640 660; do
+    {hyprctl} dispatch "hl.dsp.cursor.move({{x=$x,y=450}})"
+    sleep 0.3
+done
+ipc recorder stop
+for i in {{1..100}}; do
+    {lucid} ipc call -- recorder status > /test/shot-recorder-done.json
+    {paths['jq']}/bin/jq -e '.state == "idle"' /test/shot-recorder-done.json >/dev/null && break
+    sleep 0.05
+done
+video=$({paths['jq']}/bin/jq -er '.file | select(length > 0)' /test/shot-recorder-done.json)
+{paths['ffmpeg']}/bin/ffprobe -v error -show_streams -show_format -of json "$video" > /test/shot-recording.json
+''' if args.lucidshot else ""
 (work / "app-test.sh").write_text(f'''#!{sh}
 set -eu
+# labwc closes stdin for autostart children; wl-clipboard requires open stdio.
+exec </dev/null
 export QT_QPA_PLATFORM=wayland LUCID_RHI_BACKEND=opengl
 {software}
 shell_pid=
@@ -150,6 +247,7 @@ mkdir -p "$XDG_CONFIG_HOME/lucid/lucidmoji" "$XDG_CONFIG_HOME/lucid/lucidkeys"
 printf '%s\\n' '{{"panelX":123,"panelY":45,"skinTone":1}}' > "$XDG_CONFIG_HOME/lucid/lucidmoji/state.json"
 printf '%s\\n' '{{"panelX":100,"panelY":30,"keySize":40}}' > "$XDG_CONFIG_HOME/lucid/lucidkeys/state.json"
 {wallpaper_setup}
+{shot_setup}
 {lucid} > /test/lucid.log 2>&1 &
 shell_pid=$!
 sleep 2
@@ -202,6 +300,7 @@ for app in lumen lens clock; do
     test "$count" -ge 1
     screenshot "$app"
 done
+{shot_test}
 sleep 1
 kill -0 "$shell_pid"
 if [ "${{LUCID_MANAGE_WALLPAPER:-0}}" = 1 ]; then
@@ -278,7 +377,7 @@ export XDG_CONFIG_DIRS=/test/no-system-config
 export DBUS_SYSTEM_BUS_ADDRESS=unix:path=/run/no-system-bus
 export WLR_BACKENDS=headless WLR_HEADLESS_OUTPUTS=1 WLR_RENDERER=pixman
 {gpu_environment}
-timeout -s TERM -k 3 60 {paths['labwc']}/bin/labwc -C /test/labwc-config -S {session} > /test/labwc.log 2>&1
+timeout -s TERM -k 3 {session_timeout} {paths['labwc']}/bin/labwc -C /test/labwc-config -S {session} > /test/labwc.log 2>&1
 ''')
 command = [paths["bubblewrap"] + "/bin/bwrap", "--unshare-all", "--die-with-parent", "--new-session",
            "--ro-bind", "/nix/store", "/nix/store", "--proc", "/proc", "--dev", "/dev",
@@ -294,7 +393,7 @@ command.extend(["--clearenv", "--setenv", "HOME", "/home/test", "--setenv", "USE
                 "--", paths["dbus"] + "/bin/dbus-run-session", "--config-file=/test/dbus.conf",
                 "--dbus-daemon=" + paths["dbus"] + "/bin/dbus-daemon", "--", sh, "/test/run.sh"])
 try:
-    result = subprocess.run(command, capture_output=True, text=True, timeout=70)
+    result = subprocess.run(command, capture_output=True, text=True, timeout=session_timeout + 10)
 except subprocess.TimeoutExpired:
     print("FAIL: sandbox exceeded its time limit; logs retained at", work)
     sys.exit(1)
@@ -342,6 +441,50 @@ if args.wallpaper:
         channels = [int(c) for c in re.findall(r"\d+", pixel.stdout)[:3]]
         if pixel.returncode or len(channels) != 3 or any(abs(a - b) > 2 for a, b in zip(channels, [235, 111, 146])):
             failures.append(f"wallpaper was not visibly selected/restored in {name}: {pixel.stdout}")
+if args.lucidshot:
+    try:
+        region = json.loads((work / "shot-region.json").read_text())
+        window = json.loads((work / "shot-window.json").read_text())
+        client = json.loads((work / "shot-window-client.json").read_text())
+        for state, target in [(region, "region"), (window, "window")]:
+            if not state["open"] or state["target"] != target or state["frame"] != [1280, 720]:
+                failures.append(f"LucidShot {target} overlay did not freeze the private output")
+        done = json.loads((work / "shot-window-done.json").read_text())
+        if done["selection"] != client["at"] + client["size"]:
+            failures.append("window selection did not match the actual app geometry")
+        captures = list((work / "home-snapshot/LucidShot captures").glob("*.png"))
+        if len(captures) != 3:
+            failures.append(f"expected three unique saved captures, got {len(captures)}")
+        pairs = [(work / "shot-full.png", work / "shot-full-clipboard.png"),
+                 (work / "shot-region-expected.png", work / "shot-region.png")]
+        for saved in captures:
+            result_size = subprocess.check_output([paths["imagemagick"] + "/bin/magick", "identify", "-format", "%wx%h", str(saved)], text=True)
+            target = {"1280x720": "shot-full-clipboard.png", "240x120": "shot-region.png",
+                      "x".join(map(str, client["size"])): "shot-window.png"}.get(result_size)
+            if not target:
+                failures.append(f"unexpected capture dimensions: {result_size}")
+            else:
+                pairs.append((saved, work / target))
+        for left, right in pairs:
+            comparison = subprocess.run([paths["imagemagick"] + "/bin/magick", "compare", "-metric", "AE", str(left), str(right), "null:"], capture_output=True, text=True)
+            if comparison.returncode:
+                failures.append(f"capture/clipboard pixel mismatch: {left.name} versus {right.name}: {comparison.stderr}")
+        recording = json.loads((work / "shot-recording.json").read_text())
+        streams = recording["streams"]
+        videos = [s for s in streams if s["codec_type"] == "video"]
+        if len(videos) != 1 or videos[0]["codec_name"] != "h264" or [videos[0]["width"], videos[0]["height"]] != [1280, 720]:
+            failures.append("recording did not produce a full-output H.264 stream")
+        if float(recording["format"]["duration"]) < 0.1 or any(s["codec_type"] == "audio" for s in streams):
+            failures.append("private recording was empty or unexpectedly contained audio")
+        stopped = json.loads((work / "shot-recorder-done.json").read_text())
+        if stopped["state"] != "idle":
+            failures.append("recorder did not stop cleanly")
+        video = work / "home-snapshot" / Path(stopped["file"]).relative_to("/home/test")
+        decoded = subprocess.run([paths["ffmpeg"] + "/bin/ffmpeg", "-v", "error", "-i", str(video), "-f", "null", "-"], capture_output=True, text=True)
+        if decoded.returncode:
+            failures.append("recorded video could not be decoded: " + decoded.stderr[-500:])
+    except (OSError, ValueError, KeyError, subprocess.SubprocessError) as error:
+        failures.append(f"could not validate LucidShot artifacts: {error}")
 if args.wallpaper_colors:
     try:
         first, selected, restored = [json.loads((work / f"palette-{stage}.json").read_text())
@@ -369,5 +512,7 @@ if args.wallpaper_colors:
     print("PASS: real Matugen shell colors followed the image and survived cold restoration; mode and app settings stayed unchanged.")
 elif args.wallpaper:
     print("PASS: picker's wallpaper apply path and cold-daemon restoration rendered the expected image; palette/mode stayed unchanged.")
+if args.lucidshot:
+    print("PASS: real full/region/window capture, frozen-frame crop and PNG clipboard pixels match; silent H.264 recording decodes.")
 print("Screenshots:", ", ".join(path.name for path in sorted(work.glob("*.png"))))
 print("System services, network, audio, locking and physical outputs were deliberately unavailable.")

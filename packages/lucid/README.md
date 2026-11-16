@@ -197,10 +197,20 @@ between applying and logging back in; the terminal shortcut remains Super+E.
 | Super+Shift+Space | Toggle settings |
 | Super+E | Kitty, unchanged |
 | Super+Y | Yazi in Kitty, unchanged |
+| Print | LucidShot region-selection overlay |
+| Super+Print | LucidShot window-selection overlay |
 | Volume/mic keys | `wpctl` controls; volume increase capped at 100% |
 | Brightness keys | `brightnessctl`, using upstream Lucid's 5% steps |
 
-The existing media transport and screenshot bindings are unchanged. Explore
+The existing media transport bindings are unchanged. Screenshot bindings now
+use LucidShot instead of Hyprshot. Saved captures use LucidShot's folder setting
+(default `~/Pictures/screenshots`), not the old
+`~/Imágenes/Capturas de pantalla` shortcut destination; choose a different folder
+or clipboard-only behavior in Settings → Capture. LucidShot is integrated into
+the shell, not a separate application/menu entry. It can also be opened with
+`lucid ipc call -- snap open`.
+
+Explore
 Lumen, Lens and Clock through the application launcher or their commands.
 If the bar does not appear after a fresh login, inspect rather than starting a
 second shell blindly:
@@ -383,6 +393,21 @@ startup, selected-image and cold-restart palettes must follow the image while
 mode and managed application settings stay unchanged. `test-palette.py` also
 runs during install checks with temporary homes and real Matugen, including
 hostile user templates/hooks, malformed preferences and failure preservation.
+
+For LucidShot, use `--lucidshot --nested-hyprland --render-node /dev/dri/renderD128`
+(add `--prepare` if needed; it can be combined with `--wallpaper-colors`). A
+pinned, test-only virtual pointer performs a real region drag and window click
+inside the private compositor; it never needs `/dev/input` or `/dev/uinput`.
+The test freezes the virtual output, verifies 240×120 crop pixels against that
+frame, checks window bounds against an actual bundled-app window, and compares
+saved PNGs with private clipboard contents. It also saves and decodes a short
+silent H.264 recording with software encoding. Captures, overlay screenshots,
+clipboard images and recording metadata stay in the retained test directory.
+The Labwc autostart harness explicitly opens stdin on `/dev/null`, and waits for
+clipboard publication after image creation. Pinned Hyprland's private window and
+cursor setup uses typed Lua dispatchers, not the removed string-dispatch syntax.
+Audio, hardware encoding, OCR/QR, annotation and live physical-output capture
+are not established by this test. No real desktop service/clipboard is touched.
 
 Both CPU-only labwc and nested Hyprland/OpenGL pass this smoke test. Missing
 network/audio/power/Bluetooth/portal services and missing first-run preference

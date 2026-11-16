@@ -152,8 +152,8 @@ hl.bind(mod .. " + Y",         hl.dsp.exec_cmd(fileMgr))
 hl.bind(mod .. " + B",         hl.dsp.exec_cmd(task_manager))
 
 -- Screenshots
-hl.bind("Print",               hl.dsp.exec_cmd([[hyprshot -m region -o "$HOME/Imágenes/Capturas de pantalla"]]))
-hl.bind(mod .. " + PRINT",     hl.dsp.exec_cmd([[hyprshot -m window -o "$HOME/Imágenes/Capturas de pantalla"]]))
+hl.bind("Print",               hl.dsp.exec_cmd(ipc .. " snap region"))
+hl.bind(mod .. " + PRINT",     hl.dsp.exec_cmd(ipc .. " snap window"))
 
 -- Volume
 hl.bind("XF86AudioRaiseVolume", hl.dsp.exec_cmd("wpctl set-volume -l 1.0 @DEFAULT_AUDIO_SINK@ 5%+"), { locked = true, repeating = true })
