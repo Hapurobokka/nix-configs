@@ -3,8 +3,9 @@
 This packages [Lucid](https://github.com/Sn3akyy1/lucid), a Quickshell desktop
 shell for Hyprland, without running its Arch installer. The package alone does
 not enable a desktop shell. This repository's Home Manager configuration now
-selects Lucid for a short, unlocked **Hyprland trial**, while keeping Noctalia
-on niri. The prepared changes require explicit user activation and a fresh login.
+selects Lucid for **Hyprland**, while keeping Noctalia on niri. Password-based
+locking is prepared separately with a NixOS PAM policy and a Hyprland-only
+before-sleep bridge. The agent never activates these changes.
 The package passes build checks and isolated headless runtime smoke tests.
 Live system-service integration is not yet comprehensively validated.
 
@@ -115,10 +116,12 @@ does not stop other shells or eliminate a race with a competing autostart: remov
 the old Hyprland startup explicitly first. No service is started by evaluation
 or building this module's check.
 
-The unit explicitly sets the wallpaper and shell-color gates from their options
-and keeps every unvalidated appearance/compositor/locking/video gate at `0`,
-overriding inherited opt-ins. This host opts into wallpapers and Lucid-only colors. The existing polkit agent,
-portals, idle/locking setup and other declarative settings are not replaced.
+The unit explicitly sets wallpaper, shell-color and locking gates from their
+independent options, overriding inherited opt-ins; other management/video gates
+remain `0`. This host opts into wallpapers, Lucid-only colors and locking.
+The reusable module does not install a PAM policy or manage Hypridle itself;
+this repository configures those separately as described below. Existing portal
+routing and the polkit agent are unchanged.
 These safeguards do not validate live service integration or make unsupported
 appearance/video features work.
 
@@ -171,24 +174,26 @@ leave the last successfully applied wallpaper cache intact and are visible in
 
 ## Trying the prepared Hyprland configuration
 
-**This is an explicitly unlocked trial.** Lucid's locking remains disabled and
-Super+Shift+B is intentionally unbound. Do not leave the session unattended or
-rely on the Lock/Suspend UI to secure it. No idle manager or substitute locker is
-enabled. Use niri with Noctalia if you need the existing locking setup.
+**Locking is not active merely because these files changed.** Before leaving the
+session unattended, apply both configurations and verify that your real account
+password unlocks it. No real-password authentication or live suspend was tested
+by the agent; niri retains its separate Noctalia setup.
 
-From the repository root, record your current Home Manager generation, then
-apply the configuration yourself:
+Save work and apply only while unlocked. Record your current generations and
+ensure you can log in on another TTY for recovery. From the repository root:
 
 ```sh
 home-manager generations
+sudo nixos-rebuild switch --flake .#nixos
 home-manager switch --flake '.#hapu@nixos'
+hyprctl reload
 ```
 
-This builds/applies the whole user configuration, including any earlier pending
-changes, not just Lucid. No NixOS rebuild is needed for this trial. Save your work,
-log out, and choose **Hyprland** again. The current Noctalia session is not stopped
-by the configuration edits. New Lucid bindings may not work during the interval
-between applying and logging back in; the terminal shortcut remains Super+E.
+NixOS must go first to install `/etc/pam.d/lucid-lock`. Applying Home Manager may
+restart Lucid immediately. These commands apply all pending system/user changes,
+including unrelated earlier edits, not only locking. A fresh Hyprland login is
+advisable for the new Hypridle service; do not start a second shell blindly.
+The terminal shortcut remains Super+E while unlocked.
 
 | Shortcut | Action |
 |---|---|
@@ -197,6 +202,8 @@ between applying and logging back in; the terminal shortcut remains Super+E.
 | Super+Shift+Space | Toggle settings |
 | Super+E | Kitty, unchanged |
 | Super+Y | Yazi in Kitty, unchanged |
+| Super+Shift+B | Password-based Lucid session lock |
+| Super+L | Focus right, unchanged |
 | Print | LucidShot region-selection overlay |
 | Super+Print | LucidShot window-selection overlay |
 | Volume/mic keys | `wpctl` controls; volume increase capped at 100% |
@@ -222,13 +229,44 @@ lucid ipc show
 ```
 
 If another notification daemon owns the bus name, the startup guard deliberately
-skips Lucid. Static wallpapers and isolated Matugen shell colors are opted into during this trial.
-Appearance, compositor-management, polkit, Bluetooth, idle/night-light, locking
-and live-video gates remain off.
+skips Lucid. Static wallpapers, isolated Matugen shell colors and locking are
+opted into here. Appearance/compositor management, polkit, Bluetooth, Lucid's
+idle/night-light management and live video remain off.
+
+### Locking and before-sleep behavior
+
+`programs.lucid.locking.enable` defaults off in the reusable module. Here it is
+on for the Hyprland service and uses the dedicated NixOS `lucid-lock` PAM policy:
+Unix password authentication, no empty-password authentication, no fingerprint
+or token path, and no new login session. Quickshell calls PAM authentication but
+not account management, so account-expiry policy enforcement is not established.
+IPC/logind unlock requests cannot release the lock; PAM success is required. Every output offers authentication, including
+newly attached monitors. Lock surfaces remain opaque; compositor xray is off.
+
+`lucid-lock` requests locking from the already-running shell and returns success
+only after Quickshell reports the compositor-confirmed `secure` state. If the
+PAM policy is absent, it fails visibly rather than falling back to `login`.
+
+Home Manager owns a Hypridle service bound only to `hyprland-session.target`,
+ordered after and tied to `lucid.service`, with a Hyprland/PAM-readiness guard.
+It runs `lucid-lock` for lock and before-sleep requests and uses `inhibit_sleep=3`
+to wait for Hyprland's real lock notification. There are **no inactivity, display
+power-off or automatic-suspend listeners**. Lucid may not overwrite this setup.
+The logind delay inhibitor is bounded by the system's delay timeout: a stopped
+or broken locker/bridge is not a guarantee against unsafe suspend. Verify real
+sleep/resume after first verifying a normal password unlock.
+
+Automatic QML source reload is disabled: the pinned Quickshell can briefly
+unlock while replacing the QML graph. Nix-store code is immutable anyway;
+JSON preferences and wallpaper/Matugen FileView updates still work. Package
+updates take effect by restarting the shell **while unlocked**. A crashed lock
+client leaves the compositor locked, possibly with no usable UI; this is
+fail-closed behavior, not automatic lock-client recovery.
 
 ### Recovery
 
-Super+E still opens a terminal independently of Lucid. Stop the trial shell with:
+**Only while unlocked**, Super+E opens a terminal independently of Lucid. Stop
+the shell with:
 
 ```sh
 systemctl --user stop lucid.service
@@ -241,6 +279,14 @@ while recovering, run `noctalia` only after Lucid has stopped. For a persistent
 source rollback, also revert/abandon the isolated trial change before applying
 this flake again; otherwise a later switch will select Lucid again. Rollback
 does not delete Lucid's mutable preferences.
+
+If authentication fails or the lock client crashes while locked, do not expect
+IPC unlock, logind unlock or restarting Lucid to release it. Switch to another
+TTY, log in normally, and use `loginctl list-sessions` to identify the locked
+Hyprland session. As a last resort, `sudo loginctl terminate-session SESSION_ID`
+ends that specific desktop session and loses its unsaved work. Do not use the
+TTY's own session ID or terminate unrelated sessions. Restore the previous Home
+Manager generation and log in again if necessary; niri/Noctalia is unchanged.
 
 ## Compatibility changes
 
@@ -285,7 +331,7 @@ colors have supported Home Manager opt-ins; the other gates stay developmental:
 | `LUCID_MANAGE_NIGHT_LIGHT` | Scheduled night-light application |
 | `LUCID_MANAGE_POLKIT` | Creation/registration of Lucid's polkit agent |
 | `LUCID_MANAGE_BLUETOOTH` | Pairing and Bluetooth file-receiving agents |
-| `LUCID_ENABLE_LOCKING` | Lock entry points; off until PAM and unlock are validated |
+| `LUCID_ENABLE_LOCKING` | Password-only lock entry points; separate opt-in requiring the NixOS `lucid-lock` PAM service |
 | `LUCID_ENABLE_LIVE_WALLPAPER` | Video player/lock-screen clip generation; unsupported and off |
 
 The cursor-plugin builder is always disabled: a future package must use the
@@ -409,8 +455,28 @@ cursor setup uses typed Lua dispatchers, not the removed string-dispatch syntax.
 Audio, hardware encoding, OCR/QR, annotation and live physical-output capture
 are not established by this test. No real desktop service/clipboard is touched.
 
+For locking add `--locking --nested-hyprland --render-node NODE` (and `--prepare`
+when needed). The sandbox overlays only a disposable copy of the installed QML
+for a comment-only source-watch test. It mounts a synthetic PAM policy whose
+test-only compiled module recognizes a known fixture string, never your real
+password or `/etc/shadow`. A fake logind service runs on the private bus;
+Hypridle receives its simulated PrepareForSleep signal and holds a real fd-based
+delay lease until Hyprland sends its lock notification. No actual sleep occurs.
+
+The test verifies missing policy rejection, wrong-password and broken-PAM
+failures remaining locked, ignored IPC/logind unlocks, correct-password unlock,
+source-reload blocking without transient unlock, compositor-config reload,
+monitor hotplug and authentication on the new output. It then kills only the
+private lock client and checks that an independent native protocol probe is
+denied a new lock: the compositor retained the abandoned lock. The private
+compositor is torn down afterward. Default smoke tests also verify the disabled
+locking gate cannot acquire a lock. Configuration checks cover the real PAM
+options, the Hyprland-only/no-timeout bridge and the Super+Shift+B binding.
+These tests do not establish real-account authentication, actual lid/suspend
+behavior, physical-output rendering or NVIDIA compatibility.
+
 Both CPU-only labwc and nested Hyprland/OpenGL pass this smoke test. Missing
 network/audio/power/Bluetooth/portal services and missing first-run preference
 files produce expected warnings in the sandbox. This does **not** verify real
-network/audio integration, NVIDIA offloading, authentication/unlocking, suspend,
+network/audio integration, NVIDIA offloading, real-account authentication, actual suspend,
 live portals/screen sharing, or the disabled appearance/configuration writers.

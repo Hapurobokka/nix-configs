@@ -49,6 +49,9 @@ hl.config({
   cursor = {
     no_warps = true,
   },
+  misc = {
+    session_lock_xray = false,
+  },
   animations = {
     enabled = true,
   },
@@ -150,6 +153,7 @@ hl.bind(mod .. " + T",         hl.dsp.exec_cmd(web))
 hl.bind(mod .. " + Y",         hl.dsp.exec_cmd(fileMgr))
 -- No Super+Shift+B during this unlocked trial: Lucid locking remains disabled.
 hl.bind(mod .. " + B",         hl.dsp.exec_cmd(task_manager))
+hl.bind(mod .. " + SHIFT + B", hl.dsp.exec_cmd("lucid-lock"))
 
 -- Screenshots
 hl.bind("Print",               hl.dsp.exec_cmd(ipc .. " snap region"))

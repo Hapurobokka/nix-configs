@@ -21,7 +21,7 @@ commands = [
     "python3", "bash", "sh", "jq", "curl", "bsdtar", "openssl", "qrencode",
     "systemctl", "busctl", "timedatectl", "udisksctl", "smartctl", "zenity",
     "rsvg-convert", "gio", "nmcli", "bluetoothctl", "pactl", "paplay", "wpctl",
-    "pw-play", "brightnessctl", "upower", "hyprctl", "hyprpicker", "grim",
+    "pw-play", "brightnessctl", "faillock", "upower", "hyprctl", "hyprpicker", "grim",
     "wf-recorder", "ffmpeg", "wl-copy", "wl-paste", "wtype", "cliphist",
     "tesseract", "magick", "cava", "songrec", "notify-send", "xdg-open",
     "xdg-terminal-exec", "inotifywait", "ffmpegthumbnailer", "jpegtran", "exiv2",

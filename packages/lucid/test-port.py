@@ -89,6 +89,40 @@ elif [[ -n ${LUCID_TEST_OUTPUTS:-} ]]; then printf 'Monitor LUCID-TEST (ID 0):\\
         return subprocess.run(["bash", str(self.launcher), *args], env=self.env,
                               capture_output=True, text=True)
 
+    def test_idle_cannot_change_declarative_service_without_opt_in(self):
+        text = (self.lib / 'Idle.qml').read_text()
+        for function in ['apply', 'syncAutostart', 'runAutostart']:
+            self.assertIn(f'''function {function}() {{
+        // Nix owns this integration until explicitly enabled.
+        if (Quickshell.env("LUCID_MANAGE_IDLE") !== "1")
+            return;
+''', text)
+
+    def test_lock_release_requires_password_authentication(self):
+        text = (self.lib / "Lockscreen.qml").read_text()
+        self.assertIn('readonly property string pamConfig: "lucid-lock"', text)
+        self.assertIn('path: "/etc/pam.d/lucid-lock"', text)
+        self.assertIn('if (!root.granted || !root.locked) return;', text)
+        unlock = re.search(r'function requestUnlock\(\) \{(.*?)\n    \}', text, re.S).group(1)
+        self.assertNotIn('leaving =', unlock)
+        self.assertNotIn('locked =', unlock)
+        self.assertNotIn('arming =', unlock)
+        self.assertEqual(text.count('root.grant();'), 1)
+        self.assertIn('return; // Nix port: password-only authentication.', text)
+
+    def test_lock_reports_real_security_and_blocks_source_reload(self):
+        text = (self.lib / "Lockscreen.qml").read_text()
+        self.assertIn('Quickshell.watchFiles = false;', (self.lib / "shell.qml").read_text())
+        for path in self.lib.rglob('*.qml'):
+            self.assertNotRegex(path.read_text(), r'\bQuickshell\s*\.\s*reload\s*\(', f'New explicit reload must be audited: {path}')
+        self.assertIn('"secure": root.secure', text)
+        self.assertIn('onSecureChanged: root.pushLockedHint()', text)
+        surface = (self.lib / "lucidlock/Lock.qml").read_text()
+        self.assertIn('onSecureChanged: Lockscreen.secure = secure', surface)
+        self.assertIn('color: "black"', surface)
+        self.assertNotIn('"transparent"', surface)
+        self.assertIn('return; // Keep session_lock_xray disabled.', text)
+
     def test_help_and_version_do_not_launch_or_write(self):
         for app in ["shell", "lumen", "lens", "clock"]:
             for option in ["--help", "--version"]:

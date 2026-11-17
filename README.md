@@ -69,19 +69,22 @@ These build packages; they do not activate a NixOS or Home Manager generation.
 ## Experimental Lucid package
 
 The flake exposes `.#lucid` and `homeModules.lucid`. This repository now selects
-Lucid for a short **unlocked Hyprland trial**, through Home Manager's
-Hyprland-session service. Noctalia remains installed and configured for niri.
+Lucid for Hyprland, through Home Manager's Hyprland-session service.
+Noctalia remains installed and configured for niri.
 Still-image wallpaper selection/restoration and Matugen colors for Lucid are
 enabled separately; application recoloring outside Lucid stays disabled.
 Print and Super+Print use LucidShot for region/window capture.
 Lens is the default image/video viewer for this user in both desktops, through
 `home-manager/desktop/mime.nix`; audio and document associations are unchanged.
-The changes are not activated by the agent: apply Home Manager yourself. For the initial shell switch, log out and
-choose Hyprland again. No NixOS rebuild is needed for this trial.
+Password-based Lucid locking is configured on **Super+Shift+B** and before sleep,
+without inactivity timers or automatic suspend. Super+L remains window focus.
+The dedicated PAM policy requires applying **NixOS first, then Home Manager**;
+activation may restart Lucid, so apply only while unlocked and after saving work.
 
-**Locking remains disabled in the Hyprland trial; do not leave it unattended.**
-See [the trial, recovery and packaging notes](packages/lucid/README.md) for
-commands, shortcuts, checks and remaining live-service validation boundaries.
+**The agent has not activated locking.** Keep the session attended until you have
+applied both configurations and verified your real account can unlock it.
+See [the activation, locking and recovery notes](packages/lucid/README.md) for
+commands, isolated checks and remaining live-service validation boundaries.
 
 ## Apply changes
 

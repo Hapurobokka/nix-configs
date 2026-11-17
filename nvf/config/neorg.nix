@@ -6,7 +6,7 @@
       treesitter.enable = true;
       setupOpts.load = {
         "core.defaults".enable = true;
-        "core.concealer" = { };
+        "core.concealer" = {};
         "core.dirman".config = {
           workspaces.notes = "~/notes";
           index = "index.norg";
@@ -14,6 +14,13 @@
         };
       };
     };
+
+    luaConfigRC.norgTables = lib.nvim.dag.entryAnywhere /* lua */ ''
+      local norg_tables = (function()
+        ${builtins.readFile ../lua/norg_tables.lua}
+      end)()
+      norg_tables.setup()
+    '';
 
     autocmds = [
       {

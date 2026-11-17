@@ -3,8 +3,8 @@
   programs.kitty = {
     enable = true;
     font = {
-      name = "Tiny5 Mono";
-      size = 12;
+      name = "JetBrainsMono Nerd Font";
+      size = 11;
     };
     settings = {
       background_opacity = "0.8";

@@ -29,6 +29,13 @@ let
     programs.lucid = { enable = true; systemd.enable = true; };
     wayland.windowManager.hyprland.enable = true;
   };
+  locking = evaluate true {
+    programs.lucid = { enable = true; systemd.enable = true; locking.enable = true; };
+    wayland.windowManager.hyprland.enable = true;
+  };
+  profile = evaluate true {
+    imports = [ ../../home-manager/desktop/hyprland.nix ];
+  };
   wallpaper = evaluate true {
     programs.lucid = { enable = true; systemd.enable = true; wallpaper.enable = true; };
     wayland.windowManager.hyprland.enable = true;
@@ -67,10 +74,39 @@ let
   python = pkgs.python3.withPackages (ps: [ ps.dbus-next ]);
   valid = c: lib.all (a: a.assertion) c.assertions;
   paths = packages: map toString packages;
+  pamService = (import (pkgs.path + "/nixos/lib/eval-config.nix") {
+    system = pkgs.stdenv.hostPlatform.system;
+    modules = [ ../../nixos/desktop/locking.nix { system.stateVersion = "26.05"; } ];
+  }).config.security.pam.services.lucid-lock;
+  authLines = lib.filter (line: lib.hasPrefix "auth " line) (lib.splitString "\n" pamService.text);
   tests = {
+    pamUsesPassword = pamService.unixAuth && lib.any (line: lib.hasInfix "pam_unix.so" line) authLines;
+    pamRejectsEmptyPasswords = !pamService.allowNullPassword && lib.all (line: !lib.hasInfix "nullok" line) authLines;
+    pamHasDenyFallback = lib.any (line: lib.hasInfix "pam_deny.so" line) authLines;
+    pamHasNoTokenAuth = !pamService.fprintAuth && !pamService.p11Auth && !pamService.u2f.enable
+      && !pamService.yubicoAuth && !pamService.sshAgentAuth && !pamService.usshAuth;
+    pamDoesNotStartLoginSession = !pamService.startSession;
     disabledByDefault = !disabled.programs.lucid.enable;
     wallpaperDisabledByDefault = !disabled.programs.lucid.wallpaper.enable;
     colorsDisabledByDefault = !disabled.programs.lucid.wallpaper.colors.enable;
+    lockingDisabledByDefault = !disabled.programs.lucid.locking.enable;
+    lockingAssertionsValid = valid locking;
+    lockingHasIndependentOptIn = lib.elem "LUCID_ENABLE_LOCKING=1" locking.systemd.user.services.lucid.Service.Environment;
+    lockingChangesOnlyItsOwnGate =
+      lib.filter (value: !lib.hasPrefix "LUCID_ENABLE_LOCKING=" value) locking.systemd.user.services.lucid.Service.Environment
+      == lib.filter (value: !lib.hasPrefix "LUCID_ENABLE_LOCKING=" value) service.systemd.user.services.lucid.Service.Environment;
+    lockingDoesNotEnableIdleManagement = lib.elem "LUCID_MANAGE_IDLE=0" locking.systemd.user.services.lucid.Service.Environment;
+    profileAssertionsValid = valid profile;
+    sleepBridgeIsHyprlandOnly = profile.services.hypridle.systemdTarget == "hyprland-session.target"
+      && profile.systemd.user.services.hypridle.Install.WantedBy == [ "hyprland-session.target" ];
+    sleepBridgeFollowsShell = lib.elem "lucid.service" profile.systemd.user.services.hypridle.Unit.Requires
+      && lib.elem "lucid.service" profile.systemd.user.services.hypridle.Unit.PartOf;
+    sleepBridgeHasSessionGuard = lib.hasSuffix "-lucid-idle-session-check" profile.systemd.user.services.hypridle.Service.ExecCondition;
+    sleepBridgeWaitsForCompositor = profile.services.hypridle.settings.general.inhibit_sleep == 3;
+    sleepBridgeUsesValidatedWrapper = profile.services.hypridle.settings.general.before_sleep_cmd == "${profile.programs.lucid.package}/bin/lucid-lock"
+      && profile.services.hypridle.settings.general.lock_cmd == "${profile.programs.lucid.package}/bin/lucid-lock";
+    sleepBridgeHasNoTimers = !(profile.services.hypridle.settings ? listener);
+    hyprlockRemainsDisabled = !profile.programs.hyprlock.enable;
     disabledPackagesUnchanged = paths disabled.home.packages == paths baseline.home.packages;
     disabledServicesUnchanged = disabled.systemd.user.services == baseline.systemd.user.services;
     disabledFilesUnchanged = builtins.attrNames disabled.home.file == builtins.attrNames baseline.home.file;
@@ -145,6 +181,12 @@ pkgs.runCommand "lucid-home-manager-check" {
     ${unit.Service.ExecCondition} \
     ${service.xdg.configFile."systemd/user/lucid.service".source} \
     ${pkgs.dbus}/bin/dbus-daemon
+  for desktop in niri GNOME ""; do
+    if env -i XDG_CURRENT_DESKTOP="$desktop" ${profile.systemd.user.services.hypridle.Service.ExecCondition}; then
+      echo "Suspend bridge incorrectly allowed desktop: $desktop" >&2
+      exit 1
+    fi
+  done
   lua ${./test-hyprland.lua} ${../../home-manager/desktop/hyprland.lua}
   mkdir -p "$out"
   printf '%s\n' '${builtins.toJSON tests}' > "$out/results.json"

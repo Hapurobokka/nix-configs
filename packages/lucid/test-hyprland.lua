@@ -35,6 +35,7 @@ local expected = {
   ["SUPER + SHIFT + Space"] = "lucid ipc call -- settings toggle",
   ["SUPER + E"] = "kitty",
   ["SUPER + Y"] = "kitty yazi",
+  ["SUPER + SHIFT + B"] = "lucid-lock",
   ["Print"] = "lucid ipc call -- snap region",
   ["SUPER + PRINT"] = "lucid ipc call -- snap window",
   ["XF86AudioRaiseVolume"] = "wpctl set-volume -l 1.0 @DEFAULT_AUDIO_SINK@ 5%+",
@@ -55,11 +56,13 @@ for key, command in pairs(expected) do
   end
   checked = checked + 1
 end
-assert(not bindings["SUPER + SHIFT + B"], "Do not advertise locking during the unlocked trial")
+assert(bindings["SUPER + L"].action.method == "hl.dsp.focus"
+  and bindings["SUPER + L"].action.args[1].direction == "right",
+  "Super+L must remain rightward focus, not locking")
 for key, binding in pairs(bindings) do
   if binding.action.method == "hl.dsp.exec_cmd" then
     assert(not binding.action.args[1]:find("noctalia", 1, true), "Old shell IPC remains: " .. key)
   end
 end
-print("PASS: real Hyprland Lua config loads; " .. checked .. " trial bindings verified")
-print("PASS: no old-shell autostart/IPC or nonworking lock binding; no commands executed")
+print("PASS: real Hyprland Lua config loads; " .. checked .. " Lucid bindings verified")
+print("PASS: no old-shell autostart/IPC; Super+Shift+B locks, Super+L remains focus; no commands executed")

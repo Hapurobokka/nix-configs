@@ -18,6 +18,7 @@
   procps,
   util-linux,
   psmisc,
+  pam,
   jq,
   curl,
   libarchive,
@@ -72,7 +73,7 @@ let
     fonttools
   ]);
   runtimeInputs = [
-    python bash coreutils findutils gnugrep gnused gawk procps util-linux psmisc matugen
+    python bash coreutils findutils gnugrep gnused gawk procps util-linux psmisc pam matugen
     jq curl libarchive openssl qrencode systemd udisks2 smartmontools zenity
     librsvg glib networkmanager bluez pulseaudio pipewire wireplumber brightnessctl
     upower hyprland hyprpicker grim wf-recorder ffmpeg wl-clipboard wtype cliphist
@@ -163,6 +164,12 @@ stdenvNoCC.mkDerivation (finalAttrs: {
       --subst-var-by bash ${bash} \
       --subst-var-by version ${finalAttrs.version}
     chmod +x "$out/libexec/lucid-launcher"
+    substitute ${./lock.sh} "$out/bin/lucid-lock" \
+      --subst-var-by out "$out" \
+      --subst-var-by bash ${bash} \
+      --subst-var-by coreutils ${coreutils} \
+      --subst-var-by jq ${jq}
+    chmod +x "$out/bin/lucid-lock"
     substitute ${./check-runtime.py} "$out/libexec/lucid-check-runtime.py" \
       --subst-var-by qmlimportscanner ${qt6.qtdeclarative}/libexec/qmlimportscanner \
       --subst-var-by qmlcachegen ${qt6.qtdeclarative}/libexec/qmlcachegen

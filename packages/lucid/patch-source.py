@@ -153,6 +153,69 @@ for signature in ["function check() {", "function checkBeta() {", "function laun
     replace("Updates.qml", signature, signature + '\n        // Updated through Nix, never through the Arch installer.\n        return;\n')
 replace("Prefs.qml", "property bool updateCheck: true", "property bool updateCheck: false")
 
+# Password-only locker. External unlock requests and animation callbacks are
+# not authentication; only a successful PAM conversation can release the lock.
+# Quickshell 0.3.2 can unlock while transferring a lock to a fresh QML graph.
+# Nix-store code is immutable: disable source watching, not JSON/FileView
+# preference/palette watchers. No upstream QML currently calls reload explicitly.
+replace("shell.qml", '''    Component.onCompleted: {
+        void KdeConnect.installed;''', '''    Component.onCompleted: {
+        Quickshell.watchFiles = false;
+        void KdeConnect.installed;''')
+replace("Lockscreen.qml", 'property bool locked: false', '''property bool locked: false
+    property bool secure: false
+    property bool pamAvailable: false
+    FileView {
+        path: "/etc/pam.d/lucid-lock"
+        preload: true
+        watchChanges: true
+        printErrors: false
+        onFileChanged: reload()
+        onLoaded: root.pamAvailable = true
+        onLoadFailed: root.pamAvailable = false
+    }''')
+replace("Lockscreen.qml", '// /etc/pam.d/login is the one service every distro ships for a local seat', '// Dedicated NixOS password-authentication policy, not the login stack.')
+replace("Lockscreen.qml", 'property string pamConfig: "login"', 'readonly property string pamConfig: "lucid-lock"')
+for signature in ["function lock(settle) {", "function lockNow() {"]:
+    replace("Lockscreen.qml", signature, signature + '''
+        if (!root.pamAvailable) {
+            console.error("Lucid locking needs /etc/pam.d/lucid-lock; apply NixOS first.");
+            return;
+        }
+''')
+replace("Lockscreen.qml", "function startFinger() {", "function startFinger() {\n        return; // Nix port: password-only authentication.\n")
+replace("Lockscreen.qml", '''if (result === PamResult.Success) {
+                root.grant();
+                return ;
+            }
+            root.retryFinger();''', 'root.stopFinger(); // A fingerprint result cannot grant this lock.')
+replace("Lockscreen.qml", "function error(text) {", "function error(text) {\n        root.pending = \"\";\n")
+replace("Lockscreen.qml", "function release() {",  "function release() {\n        if (!root.granted || !root.locked) return;\n")
+start = (root / "Lockscreen.qml").read_text()
+match = re.search(r"    function requestUnlock\(\) \{.*?\n    \}\n", start, re.S)
+if not match:
+    raise RuntimeError("Lockscreen requestUnlock layout changed")
+replace("Lockscreen.qml", match.group(0), '''    function requestUnlock() {
+        console.warn("External unlock ignored: password authentication is required.");
+    }
+''')
+# Do not turn a solid lock surface transparent or mutate compositor settings
+# during unlock. The authenticated exit animation works against a black surface.
+replace("Lockscreen.qml", "onLeavingChanged: {", "onLeavingChanged: {\n        return; // Keep session_lock_xray disabled.\n")
+replace("Lockscreen.qml", "function restoreXray() {", "function restoreXray() {\n        return; // No compositor-wide xray changes in this port.\n")
+replace("Lockscreen.qml", 'root.locked ? "true" : "false"', 'root.secure ? "true" : "false"')
+replace("Lockscreen.qml", "onLockedChanged: root.pushLockedHint()", "onSecureChanged: root.pushLockedHint()")
+replace("Lockscreen.qml", "        root.pushLockedHint();\n        root.restoreXray();", "        root.restoreXray();")
+replace("Lockscreen.qml", '"locked": root.locked,', '''"locked": root.locked,
+                "secure": root.secure,
+                "enabled": Quickshell.env("LUCID_ENABLE_LOCKING") === "1",
+                "pamAvailable": root.pamAvailable,''')
+replace("lucidlock/Lock.qml", "        locked: Lockscreen.locked", '''        locked: Lockscreen.locked
+        onSecureChanged: Lockscreen.secure = secure
+        Component.onCompleted: Lockscreen.secure = secure''')
+replace("lucidlock/Lock.qml", 'color: Lockscreen.seeThrough ? "transparent" : "black"', 'color: "black"')
+replace("lucidlock/Lock.qml", 'primary: !Monitors.mainScreen || pane.screen === Monitors.mainScreen', 'primary: true // Authenticate on any output, even with the preferred monitor disconnected.')
+
 # These defaults protect Nix/Home Manager-owned settings. They are integration
 # boundaries, NOT a sandbox: GUI actions and system services still need review.
 for name, functions, variable in [
@@ -165,7 +228,7 @@ for name, functions, variable in [
     ("Startup.qml", ["write()"], "LUCID_MANAGE_HYPRLAND"),
     ("Keybinds.qml", ["save(list)"], "LUCID_MANAGE_HYPRLAND"),
     ("LiveWall.qml", ["sync()", "makeLockCopy()"], "LUCID_ENABLE_LIVE_WALLPAPER"),
-    ("Idle.qml", ["apply()"], "LUCID_MANAGE_IDLE"),
+    ("Idle.qml", ["apply()", "syncAutostart()", "runAutostart()"], "LUCID_MANAGE_IDLE"),
     ("NightLight.qml", ["flush()"], "LUCID_MANAGE_NIGHT_LIGHT"),
     ("Lockscreen.qml", ["lock(settle)", "lockNow()"], "LUCID_ENABLE_LOCKING"),
     ("luciddocks/Dock.qml", ["switchTheme(id)"], "LUCID_MANAGE_APPEARANCE"),

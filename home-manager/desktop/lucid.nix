@@ -64,6 +64,12 @@ in
       templates, application hooks, or the general appearance integration
     '';
 
+    locking.enable = lib.mkEnableOption ''
+      password-based session locking in the Hyprland shell service. Requires
+      the NixOS lucid-lock PAM service to be applied first. Does not enable
+      idle timers or manage Hypridle
+    '';
+
     systemd.enable = lib.mkEnableOption ''
       starting Lucid with Home Manager's hyprland-session.target. Requires
       Hyprland's Home Manager systemd integration. Remove the previous shell's
@@ -148,11 +154,12 @@ in
         ExecStart = "${lib.getExe' cfg.package "lucid"} -n";
         Restart = "on-failure";
         RestartSec = 3;
-        # Override inherited opt-ins. Wallpapers/shell colors are independent of
-        # the unvalidated appearance/compositor/locking integrations below.
+        # Override inherited opt-ins. Wallpaper, colors and locking have
+        # independent gates; other management integrations remain disabled.
         Environment = [
           "LUCID_MANAGE_WALLPAPER=${if cfg.wallpaper.enable then "1" else "0"}"
           "LUCID_ENABLE_WALLPAPER_COLORS=${if cfg.wallpaper.colors.enable then "1" else "0"}"
+          "LUCID_ENABLE_LOCKING=${if cfg.locking.enable then "1" else "0"}"
         ]
           ++ map (name: "${name}=0") [
           "LUCID_MANAGE_APPEARANCE"
@@ -161,7 +168,6 @@ in
           "LUCID_MANAGE_NIGHT_LIGHT"
           "LUCID_MANAGE_POLKIT"
           "LUCID_MANAGE_BLUETOOTH"
-          "LUCID_ENABLE_LOCKING"
           "LUCID_ENABLE_LIVE_WALLPAPER"
         ];
       };

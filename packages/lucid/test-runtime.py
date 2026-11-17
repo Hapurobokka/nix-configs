@@ -11,6 +11,7 @@ import os
 from pathlib import Path
 import re
 import shlex
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -18,6 +19,7 @@ import tempfile
 parser = argparse.ArgumentParser(description=__doc__)
 parser.add_argument("--prepare", action="store_true", help="build the package and pinned test tools")
 parser.add_argument("--nested-hyprland", action="store_true")
+parser.add_argument("--locking", action="store_true", help="synthetic PAM/lock/sleep tests in private Hyprland; never host authentication")
 parser.add_argument("--lucidshot", action="store_true", help="test real capture/clipboard and silent recording; requires nested Hyprland")
 parser.add_argument("--wallpaper", action="store_true", help="test still-image picker, backend and restoration")
 parser.add_argument("--wallpaper-colors", action="store_true", help="also test real shell-only Matugen colors; implies --wallpaper")
@@ -25,6 +27,8 @@ parser.add_argument("--render-node", help="explicit /dev/dri/renderD* node; neve
 args = parser.parse_args()
 if args.wallpaper_colors:
     args.wallpaper = True
+if args.locking and not args.nested_hyprland:
+    parser.error("--locking requires --nested-hyprland and its isolated render node")
 if args.lucidshot and not args.nested_hyprland:
     parser.error("--lucidshot requires --nested-hyprland and its isolated render node")
 if args.nested_hyprland != bool(args.render_node):
@@ -47,6 +51,8 @@ in {
 }'''
 if args.lucidshot:
     expression += ' // { drag = p.callPackage ./packages/lucid/test-drag.nix { }; }'
+if args.locking:
+    expression += ' // { testPam = p.callPackage ./packages/lucid/test-pam.nix { }; lockProbe = p.callPackage ./packages/lucid/test-lock-probe.nix { }; lockKeyboard = p.wtype; lockIdle = p.hypridle; lockSystemd = p.systemd; lockPython = p.python3.withPackages (ps: [ ps.dbus-next ]); }'
 if args.prepare:
     subprocess.run(["nix", "build", "--impure", "--no-link", "--no-write-lock-file", "--expr",
                     "builtins.attrValues (" + expression + ")"], cwd=repo, check=True)
@@ -75,7 +81,7 @@ hl.monitor({ output = "", mode = "1280x720@60", position = "auto", scale = 1 })
 sh = paths["bash"] + "/bin/bash"
 lucid = paths["lucid"] + "/bin/lucid"
 hyprctl = paths["hyprland"] + "/bin/hyprctl"
-session_timeout = 100 if args.lucidshot else 60
+session_timeout = 150 if args.locking else (100 if args.lucidshot else 60)
 software = "export QT_QUICK_BACKEND=software" if not args.nested_hyprland else "export QSG_RHI_BACKEND=opengl"
 wallpaper_setup = f'''
 export LUCID_MANAGE_WALLPAPER=1 LUCID_ENABLE_LIVE_WALLPAPER=0 LUCID_ENABLE_WALLPAPER_COLORS={1 if args.wallpaper_colors else 0}
@@ -220,6 +226,29 @@ done
 video=$({paths['jq']}/bin/jq -er '.file | select(length > 0)' /test/shot-recorder-done.json)
 {paths['ffmpeg']}/bin/ffprobe -v error -show_streams -show_format -of json "$video" > /test/shot-recording.json
 ''' if args.lucidshot else ""
+locking_setup = ""
+if args.locking:
+    (work / "pam").mkdir()
+    policy = f'auth required {paths["testPam"]}/lib/security/pam_lucid_test.so\n'
+    (work / "pam/lucid-lock").write_text(policy)
+    (work / "pam/valid").write_text(policy)
+    shutil.copyfile(repo / "packages/lucid/test-logind.py", work / "test-logind.py")
+    shutil.copyfile(repo / "packages/lucid/test-lock.sh", work / "test-lock.sh")
+    # Only a comment is added for real file-watcher reload testing. Mount the
+    # disposable copy over the package's QML path, never modify the Nix store.
+    shutil.copytree(Path(paths["lucid"]) / "share/lucid", work / "lock-source")
+    (work / "lock-source/Lockscreen.qml").chmod(0o600)
+    (work / "lock-idle.conf").write_text(f'general {{\nlock_cmd = {paths["lucid"]}/bin/lucid-lock\nbefore_sleep_cmd = {paths["lucid"]}/bin/lucid-lock\ninhibit_sleep = 3\n}}\n')
+    locking_setup = f'''
+export LUCID_ENABLE_LOCKING=1 DBUS_SYSTEM_BUS_ADDRESS="$DBUS_SESSION_BUS_ADDRESS"
+export LUCID_TEST_OUT={paths['lucid']} LUCID_TEST_JQ={paths['jq']}/bin/jq
+export LUCID_TEST_KEYBOARD={paths['lockKeyboard']}/bin/wtype LUCID_TEST_IDLE={paths['lockIdle']}/bin/hypridle
+export LUCID_TEST_HYPRCTL={hyprctl} LUCID_TEST_PROBE={paths['lockProbe']}/bin/lock-probe
+export LUCID_TEST_BUSCTL={paths['lockSystemd']}/bin/busctl
+{paths['lockPython']}/bin/python /test/test-logind.py > /test/logind.log 2>&1 &
+for i in {{1..100}}; do [ -f /test/logind-ready ] && break; sleep 0.05; done
+test -f /test/logind-ready
+'''
 (work / "app-test.sh").write_text(f'''#!{sh}
 set -eu
 # labwc closes stdin for autostart children; wl-clipboard requires open stdio.
@@ -230,6 +259,7 @@ shell_pid=
 finish() {{
     code=$?
     trap - EXIT
+    if [ -n "${{keyboard_pid:-}}" ]; then kill "$keyboard_pid" 2>/dev/null || true; fi
     for app in lumen lens clock; do
         QS_APP_ID=lucid.$app {paths['quickshell']}/bin/qs kill -p {paths['lucid']}/share/lucid/"$app.qml" >/dev/null 2>&1 || true
     done
@@ -248,6 +278,7 @@ printf '%s\\n' '{{"panelX":123,"panelY":45,"skinTone":1}}' > "$XDG_CONFIG_HOME/l
 printf '%s\\n' '{{"panelX":100,"panelY":30,"keySize":40}}' > "$XDG_CONFIG_HOME/lucid/lucidkeys/state.json"
 {wallpaper_setup}
 {shot_setup}
+{locking_setup}
 {lucid} > /test/lucid.log 2>&1 &
 shell_pid=$!
 sleep 2
@@ -258,6 +289,11 @@ ipc() {{
 }}
 screenshot() {{ {paths['grim']}/bin/grim "/test/$1.png" >> /test/capture.log 2>&1; }}
 screenshot shell
+if [ "${{LUCID_ENABLE_LOCKING:-0}}" != 1 ]; then
+    ipc lock lock
+    {lucid} ipc call -- lock status > /test/lock-disabled.json
+    {paths['jq']}/bin/jq -e '(.enabled | not) and (.locked | not) and (.secure | not)' /test/lock-disabled.json >/dev/null
+fi
 ipc launcher open
 sleep 1
 screenshot launcher
@@ -322,6 +358,7 @@ done
 test ! -e "$HOME/.gtkrc-2.0"
 test ! -e "$XDG_DATA_HOME/applications"
 test ! -e "$XDG_DATA_HOME/dbus-1"
+{'source /test/test-lock.sh' if args.locking else ''}
 ''')
 (work / "app-test.sh").chmod(0o755)
 (work / "start-hypr.sh").write_text(f'''#!{sh}
@@ -387,6 +424,10 @@ command = [paths["bubblewrap"] + "/bin/bwrap", "--unshare-all", "--die-with-pare
            "--bind", str(work), "/test"]
 if args.nested_hyprland:
     command.extend(["--ro-bind", "/sys", "/sys", "--dev-bind", args.render_node, args.render_node])
+if args.locking:
+    command.extend(["--ro-bind", str(work / "pam"), "/etc/pam.d",
+                    "--ro-bind", str(work / "lock-source"), paths["lucid"] + "/share/lucid",
+                    "--dir", "/bin", "--symlink", paths["bash"] + "/bin/sh", "/bin/sh"])
 command.extend(["--clearenv", "--setenv", "HOME", "/home/test", "--setenv", "USER", "hapu",
                 "--setenv", "LC_ALL", "C.UTF-8", "--setenv", "PATH",
                 ":".join(paths[name] + "/bin" for name in ["coreutils", "findutils", "dbus", "gnugrep"]),
@@ -441,6 +482,19 @@ if args.wallpaper:
         channels = [int(c) for c in re.findall(r"\d+", pixel.stdout)[:3]]
         if pixel.returncode or len(channels) != 3 or any(abs(a - b) > 2 for a, b in zip(channels, [235, 111, 146])):
             failures.append(f"wallpaper was not visibly selected/restored in {name}: {pixel.stdout}")
+if args.locking:
+    if not (work / "locking-passed").exists():
+        failures.append("private lock/PAM/suspend bridge tests did not complete")
+    try:
+        for name in ["before-sleep", "external-unlock", "wrong-password", "pam-error", "reload-blocked", "manual", "hotplug"]:
+            state = json.loads((work / f"lock-{name}.json").read_text())
+            if not state["locked"] or not state["secure"]:
+                failures.append(f"locker was not compositor-secured at {name}")
+        state = json.loads((work / "lock-authenticated.json").read_text())
+        if state["secure"] or state["locked"]:
+            failures.append("synthetic correct password did not unlock")
+    except (OSError, ValueError, KeyError) as error:
+        failures.append(f"could not validate lock artifacts: {error}")
 if args.lucidshot:
     try:
         region = json.loads((work / "shot-region.json").read_text())
@@ -505,7 +559,9 @@ if failures:
         if path.exists():
             print(name + ":", "\n".join(path.read_text().splitlines()[-6:]))
     sys.exit(1)
-print("PASS: shell stayed alive; launcher, settings, emoji and keyboard IPC worked.")
+print("PASS: shell loaded; launcher, settings, emoji and keyboard IPC worked.")
+if args.locking:
+    print("PASS: synthetic PAM password success/failures, rejected external unlocks, before-sleep lock notification, blocked source reload/hotplug and fail-closed client crash.")
 print("PASS: Lumen, Lens and Clock loaded and opened windows in the private session.")
 print("PASS: mutable state persisted outside the store; no managed desktop settings were written.")
 if args.wallpaper_colors:
@@ -515,4 +571,7 @@ elif args.wallpaper:
 if args.lucidshot:
     print("PASS: real full/region/window capture, frozen-frame crop and PNG clipboard pixels match; silent H.264 recording decodes.")
 print("Screenshots:", ", ".join(path.name for path in sorted(work.glob("*.png"))))
-print("System services, network, audio, locking and physical outputs were deliberately unavailable.")
+if args.locking:
+    print("Real-account authentication, actual sleep, host system services and physical outputs were deliberately unavailable.")
+else:
+    print("System services, network, audio, locking and physical outputs were deliberately unavailable.")
