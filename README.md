@@ -74,6 +74,8 @@ Hyprland-session service. Noctalia remains installed and configured for niri.
 Still-image wallpaper selection/restoration and Matugen colors for Lucid are
 enabled separately; application recoloring outside Lucid stays disabled.
 Print and Super+Print use LucidShot for region/window capture.
+Lens is the default image/video viewer for this user in both desktops, through
+`home-manager/desktop/mime.nix`; audio and document associations are unchanged.
 The changes are not activated by the agent: apply Home Manager yourself. For the initial shell switch, log out and
 choose Hyprland again. No NixOS rebuild is needed for this trial.
 
