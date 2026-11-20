@@ -66,6 +66,27 @@ nix build .#nvf-nvim
 
 These build packages; they do not activate a NixOS or Home Manager generation.
 
+### Norg tables in nvf
+
+Put the cursor in a `: A1 : cell` and run `:NorgTablePreview` to open a read-only
+grid (`q` closes it). A cell can continue on following lines; for multiple
+paragraphs, open with `:: A1` and close with `::` on a line by itself. The preview
+preserves line breaks, including blank lines between paragraphs.
+
+The preview supports absolute ranges and motions. As a local extension to Norg,
+either end of a range can also be a motion:
+
+```norg
+: . : Heading
+: _-3> : A merged cell spanning A2 through D2
+```
+
+The start moves from the previous cell; the end moves from the resolved start.
+Both ends are included, so `_-2>` would span `A2-C2` in this example. Mixed forms
+such as `A2-2>` and `_-C2` work too. The next cell's motion starts from the
+resolved end: after `A2-B2`, `>` lands on `C2`. Other Norg tools may not interpret
+these relative ranges.
+
 ## Experimental Lucid package
 
 The flake exposes `.#lucid` and `homeModules.lucid`. This repository now selects
