@@ -9,7 +9,6 @@
     cava
     chafa
     codex
-    cowsay
     eza
     fd
     fff

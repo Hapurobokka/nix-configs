@@ -1,6 +1,15 @@
-{ pkgs, ... }:
+{ lib, pkgs, ... }:
 {
   vim = {
+    extraPackages = [ pkgs.netcat-openbsd ];
+    luaConfigRC.godotLsp = lib.nvim.dag.entryAnywhere /* lua */ ''
+      vim.lsp.config("gdscript", {
+        cmd = { "nc", "127.0.0.1", "6005" },
+        filetypes = { "gdscript" },
+        root_markers = { "project.godot" },
+      })
+      vim.lsp.enable("gdscript")
+    '';
     lsp = {
       enable = true;
       inlayHints.enable = false;
@@ -40,6 +49,11 @@
       nim = {
         enable = true;
         lsp.enable = true;
+        treesitter.enable = true;
+      };
+      gdscript = {
+        enable = true;
+        lsp.enable = false;
         treesitter.enable = true;
       };
       rust = {

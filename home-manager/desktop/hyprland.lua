@@ -1,11 +1,12 @@
-local mod      = "SUPER"
-local terminal = "kitty"
-local fileMgr  = "kitty yazi"
-local ipc      = "lucid ipc call --"
-local web      = "firefox"
-local music    = "kitty"
-local discord  = "flatpak run com.discordapp.Discord"
+local mod          = "SUPER"
+local terminal     = "kitty"
+local fileMgr      = "kitty yazi"
+local ipc          = "lucid ipc call --"
+local web          = "firefox"
+local music        = "kitty"
+local discord      = "flatpak run com.discordapp.Discord"
 local task_manager = "kitty btop"
+local notes        = "kitty --class deft-capture emacsclient -t -e '(deft)'"
 
 hl.config({
   general = {
@@ -151,9 +152,9 @@ hl.bind(mod .. " + SHIFT + Space", hl.dsp.exec_cmd(ipc .. " settings toggle"))
 hl.bind(mod .. " + E",         hl.dsp.exec_cmd(terminal))
 hl.bind(mod .. " + T",         hl.dsp.exec_cmd(web))
 hl.bind(mod .. " + Y",         hl.dsp.exec_cmd(fileMgr))
--- No Super+Shift+B during this unlocked trial: Lucid locking remains disabled.
 hl.bind(mod .. " + B",         hl.dsp.exec_cmd(task_manager))
 hl.bind(mod .. " + SHIFT + B", hl.dsp.exec_cmd("lucid-lock"))
+hl.bind(mod .. " + N",         hl.dsp.exec_cmd(notes))
 
 -- Screenshots
 hl.bind("Print",               hl.dsp.exec_cmd(ipc .. " snap region"))
@@ -232,6 +233,12 @@ hl.window_rule({
   size = {400, 800},
   float = true,
   workspace = "2",
+})
+
+hl.window_rule({
+  match = { class = "^deft-capture$" },
+  size = {800, 400},
+  float = true,
 })
 
 -- Workspaces rules

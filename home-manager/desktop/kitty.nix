@@ -8,7 +8,7 @@
     };
     settings = {
       background_opacity = "0.8";
-      custom_shaders = "shaders/transparent-crt";
+      custom_shaders = "transparent-crt";
       listen_on = "unix:/tmp/mykitty";
       allow_remote_control = "socket-only";
     };
