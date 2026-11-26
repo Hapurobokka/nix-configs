@@ -6,6 +6,7 @@
     prismlauncher
     protonup-ng
     deadlock-mod-manager
+    hydralauncher
     ppsspp
     r2modman
     wine

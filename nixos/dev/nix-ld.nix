@@ -15,6 +15,8 @@
       icu
       nss
       openssl
+      libGL
+      SDL2
       curl
       expat
       libxcb

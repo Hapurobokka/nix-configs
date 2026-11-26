@@ -51,6 +51,30 @@ try:
 except Exception as error:
     errors.append(f"GObject introspection: {error}")
 
+# Run the on-screen keyboard's actual layout helper without loading QML.
+try:
+    keymap = subprocess.run(
+        [sys.executable, str(root / "lucidkeys/keymap.py"), "evdev", "pc105", "us,de", "", ""],
+        capture_output=True, text=True, check=True, timeout=10,
+    )
+    layouts = json.loads(keymap.stdout)["layouts"]
+    if [(layout["code"], layout["keys"]["AD06"][0]["c"]) for layout in layouts] != [
+        ("us", "y"), ("de", "z"),
+    ]:
+        errors.append("On-screen keyboard: US and German layouts did not produce Y and Z")
+except subprocess.CalledProcessError as error:
+    errors.append(f"On-screen keyboard: {error.stderr.strip()}")
+except (OSError, ValueError, KeyError, IndexError, subprocess.TimeoutExpired) as error:
+    errors.append(f"On-screen keyboard: {error}")
+
+for code in ("de", "es", "ru", "tr"):
+    try:
+        catalogue = json.loads((root / "i18n" / f"{code}.json").read_text())
+        if not catalogue["_meta"]["name"]:
+            errors.append(f"Translation catalogue {code}: missing language name")
+    except (OSError, ValueError, KeyError) as error:
+        errors.append(f"Translation catalogue {code}: {error}")
+
 paths = []
 for variable in ["NIXPKGS_QT6_QML_IMPORT_PATH", "QML_IMPORT_PATH", "QML2_IMPORT_PATH"]:
     paths.extend(path for path in os.environ.get(variable, "").split(os.pathsep) if path)
@@ -72,7 +96,11 @@ files = sorted(root.rglob("*.qml"))
 required = set()
 local = set()
 for path in files:
-    for name in re.findall(r"^import\s+([A-Za-z_]\w*(?:\.\w+)*)", path.read_text(), re.MULTILINE):
+    source = path.read_text()
+    for script in re.findall(r'^import\s+"([^"\n]+\.js)"', source, re.MULTILINE):
+        if not (path.parent / script).is_file():
+            errors.append(f"Missing JS import {script} in {path.relative_to(root)}")
+    for name in re.findall(r"^import\s+([A-Za-z_]\w*(?:\.\w+)*)", source, re.MULTILINE):
         if name == "qs" or name.startswith("qs."):
             local.add(name)
             directory = root.joinpath(*name.split(".")[1:])
@@ -106,5 +134,5 @@ if errors:
     for error in errors:
         print(f"- {error}", file=sys.stderr)
     sys.exit(1)
-print("Helper commands, Python/GI libraries, GSettings schema, QML imports and QML syntax checks passed.")
+print("Helper commands, Python/GI libraries, GSettings schema, keyboard layouts, translations, QML imports and QML syntax checks passed.")
 print("No QML components or desktop services were started; live behavior is not validated.")

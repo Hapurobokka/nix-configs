@@ -34,6 +34,7 @@
   librsvg,
   gsettings-desktop-schemas,
   xkeyboard-config,
+  libxkbcommon,
   sound-theme-freedesktop,
   networkmanager,
   bluez,
@@ -83,14 +84,14 @@ let
 in
 stdenvNoCC.mkDerivation (finalAttrs: {
   pname = "lucid";
-  version = "1.21-unstable-2026-11-13";
+  version = "1.21.1";
 
   # A normal GitHub archive includes over 1 GiB of optional wallpapers. A
   # partial, sparse fetch downloads the application without that collection.
   src = fetchgit {
     url = "https://github.com/Sn3akyy1/lucid.git";
-    rev = "d1bcf8a69ddf76e8ed4be6bd4fc351b67ace3e00";
-    hash = "sha256-FDOGADIEuN2n9BdyYUXTg+WpF4fvKGEQB2jFjgsTECc=";
+    rev = "15f13429bc59b4a97223bcfe5592735cb1eb92be"; # v1.21.1
+    hash = "sha256-oA1iPLUmWG9UMLWzOHdNpCyf+GCU5lhh1K39IzF2fTo=";
     fetchSubmodules = false;
     sparseCheckout = [ "/*" "!/wallpapers/" ];
     nonConeMode = true;
@@ -134,6 +135,8 @@ stdenvNoCC.mkDerivation (finalAttrs: {
     substituteInPlace Xkb.qml \
       --replace-fail /usr/share/X11/xkb/rules/evdev.lst \
         ${xkeyboard-config}/share/X11/xkb/rules/evdev.lst
+    substituteInPlace lucidkeys/keymap.py \
+      --replace-fail '"libxkbcommon.so.0"' '"${lib.getLib libxkbcommon}/lib/libxkbcommon.so.0"'
     substituteInPlace Audio.qml \
       --replace-fail /usr/share/sounds/freedesktop/stereo/ \
         ${sound-theme-freedesktop}/share/sounds/freedesktop/stereo/
@@ -151,7 +154,7 @@ stdenvNoCC.mkDerivation (finalAttrs: {
   installPhase = ''
     runHook preInstall
     mkdir -p "$out/share/lucid/support" "$out/libexec" "$out/bin"
-    cp -r -- *.qml lucid*/ assets VERSION LICENSE CHANGELOG.md "$out/share/lucid/"
+    cp -r -- *.qml I18nCore.js i18n/ lucid*/ assets VERSION LICENSE CHANGELOG.md "$out/share/lucid/"
     cp -r -- support/{cava,lucid,wallpaper,matugen} "$out/share/lucid/support/"
     # These are installer entry points, not part of an immutable application.
     rm -f "$out/share/lucid/installer.qml" "$out/share/lucid/lucidupdate/updater.py"

@@ -95,6 +95,7 @@ if changed_configs != expected_configs:
 # Other upstream state files use URLs relative to the application source.
 # Move writers and readers together; bundled emoji/icon data stays immutable.
 for name, old, relative in [
+    ("Lockscreen.qml", 'lucidkeys/state.json', 'lucidkeys/state.json'),
     ("lucidwidgets/ShortcutsWidget.qml", '../luciddocks/pinned.json', 'luciddocks/pinned.json'),
     ("lucidbar/Mpris.qml", './mpris_shazam.json', 'lucidbar/mpris_shazam.json'),
     ("lucidmoji/Moji.qml", './state.json', 'lucidmoji/state.json'),
@@ -109,7 +110,7 @@ for name, old, relative in [
 
 replace(
     "lucidprefs/AboutPage.qml",
-    'description: "~/.config/quickshell/lucidprefs/prefs.json"',
+    'description: I18n.tr("~/.config/quickshell/lucidprefs/prefs.json")',
     'description: Quickshell.env("LUCID_CONFIG_HOME") + "/lucidprefs/prefs.json"',
 )
 replace(
@@ -134,6 +135,18 @@ replace("luciddocks/Dock.qml", '        function wallpaper(): void {', '''      
 
         function wallpaper(): void {''')
 
+# Ship built-in catalogues with the application; imported ones are preferences.
+replace("I18n.qml", 'Quickshell.env("HOME") + "/.config/lucid/i18n"',
+        'Quickshell.env("LUCID_CONFIG_HOME") + "/i18n"')
+
+# This port does not manage the display manager. Do not start the new automatic
+# SDDM sync or let the preview/editor publish layout or weather data to it.
+replace("LockStyle.qml", '''        if (!Prefs.loaded || !Prefs.lockLoginSync)
+            return ;''', '''        // The login screen is managed outside Lucid on NixOS.
+        return;''')
+replace("lucidprefs/LockscreenPage.qml", '        title: I18n.tr("LOGIN SCREEN")',
+        '        title: I18n.tr("LOGIN SCREEN")\n        visible: false')
+
 # Cava's immutable default config is shipped with the application.
 replace(
     "lucidbar/Mpris.qml",
@@ -157,7 +170,7 @@ replace("Prefs.qml", "property bool updateCheck: true", "property bool updateChe
 # not authentication; only a successful PAM conversation can release the lock.
 # Quickshell 0.3.2 can unlock while transferring a lock to a fresh QML graph.
 # Nix-store code is immutable: disable source watching, not JSON/FileView
-# preference/palette watchers. No upstream QML currently calls reload explicitly.
+# preference/palette watchers. The port tests reject explicit QML reloads.
 replace("shell.qml", '''    Component.onCompleted: {
         void KdeConnect.installed;''', '''    Component.onCompleted: {
         Quickshell.watchFiles = false;

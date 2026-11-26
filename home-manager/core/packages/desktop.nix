@@ -18,6 +18,7 @@
     aseprite
     libresprite
     vesktop
+    vlc
 
     # Fonts.
     nerd-fonts.iosevka

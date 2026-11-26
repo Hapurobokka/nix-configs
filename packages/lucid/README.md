@@ -6,13 +6,15 @@ not enable a desktop shell. This repository's Home Manager configuration now
 selects Lucid for **Hyprland**, while keeping Noctalia on niri. Password-based
 locking is prepared separately with a NixOS PAM policy and a Hyprland-only
 before-sleep bridge. The agent never activates these changes.
-The package passes build checks and isolated headless runtime smoke tests.
-Live system-service integration is not yet comprehensively validated.
+The Nix port has build checks and an isolated headless runtime test harness.
+Build checks do not validate live system-service integration or unlocking.
 
 ## Source and dependencies
 
-- Upstream version: `1.21`, revision
-  `d1bcf8a69ddf76e8ed4be6bd4fc351b67ace3e00`.
+- Upstream release: [`v1.21.1`](https://github.com/Sn3akyy1/lucid/releases/tag/v1.21.1),
+  revision `15f13429bc59b4a97223bcfe5592735cb1eb92be`.
+- Lucid's lock-screen editor does not publish its layout or weather to SDDM.
+  The login screen is managed separately.
 - `fetchgit` uses a partial, sparse checkout excluding `/wallpapers/`. That avoids
   downloading the roughly 1.2 GiB optional wallpaper collection; the shell's
   fallback image and bundled fonts remain included.
@@ -38,7 +40,8 @@ out=$(nix build --no-link --print-out-paths --no-write-lock-file .#lucid)
 
 Building does not activate anything. These four diagnostic options do not start
 the shell. `--explain` probes graphics-driver information; `--check-runtime`
-checks libraries, executable availability, QML imports and QML syntax only.
+checks libraries, executable availability, keyboard layout generation, bundled
+translations, QML imports and QML syntax without starting the shell.
 
 The package provides `lucid`, `lucid-lumen`, `lucid-lens` and `lucid-clock`.
 `lucid ipc ...` explicitly addresses this package's `shell.qml`, rather than

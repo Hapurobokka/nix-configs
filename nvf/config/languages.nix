@@ -72,6 +72,11 @@
         lsp.enable = true;
         treesitter.enable = true;
       };
+      odin = {
+        enable = true;
+        lsp.enable = true;
+        treesitter.enable = true;
+      };
       java = {
         enable = true;
         treesitter.enable = true;

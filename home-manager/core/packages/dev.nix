@@ -9,12 +9,14 @@
     clang
     claude-code
     docker-compose
+    roc
+    clojure
+    janet
     godot
     kakoune
     javaPackages.compiler.temurin-bin.jdk-17
     nodejs_26
     podman-tui
-    postman
     python313
     ruby_4_0
     tree-sitter
