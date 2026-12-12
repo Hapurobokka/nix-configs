@@ -89,6 +89,7 @@ for path in sorted(root.rglob("*.qml")):
 expected_configs = {
     "Theme.qml", "lucidbar/Theme.qml", "Prefs.qml", "Alarms.qml", "Agenda.qml",
     "Chrono.qml", "Widgets.qml", "DesktopIcons.qml", "lucidlumen/Lumen.qml",
+    "lucidprint/PrintApp.qml",
 }
 if changed_configs != expected_configs:
     raise RuntimeError(f"unexpected writable QML paths: {changed_configs ^ expected_configs}")
@@ -227,7 +228,21 @@ replace("lucidlock/Lock.qml", "        locked: Lockscreen.locked", '''        lo
         onSecureChanged: Lockscreen.secure = secure
         Component.onCompleted: Lockscreen.secure = secure''')
 replace("lucidlock/Lock.qml", 'color: Lockscreen.seeThrough ? "transparent" : "black"', 'color: "black"')
-replace("lucidlock/Lock.qml", 'primary: !Monitors.mainScreen || pane.screen === Monitors.mainScreen', 'primary: true // Authenticate on any output, even with the preferred monitor disconnected.')
+replace("lucidlock/Lock.qml", '''primary: !Monitors.mainScreen || pane.screen === Monitors.mainScreen
+                capture:''', '''primary: true // Authenticate on any output, even with the preferred monitor disconnected.
+                capture:''')
+
+# The always-on display changes backlight settings independently of Idle.qml,
+# including on startup if it finds saved state. Honor the same opt-in and do
+# not put that state at a predictable path in a shared /tmp directory.
+replace("Aod.qml", "readonly property bool enabled: Prefs.loaded && Prefs.aodEnabled", '''readonly property bool manageBacklight: Quickshell.env("LUCID_MANAGE_IDLE") === "1" && !!Quickshell.env("XDG_RUNTIME_DIR")
+    readonly property bool enabled: root.manageBacklight && Prefs.loaded && Prefs.aodEnabled''')
+replace("Aod.qml", '(Quickshell.env("XDG_RUNTIME_DIR") || "/tmp") + "/lucid-aod-backlight"',
+        'Quickshell.env("XDG_RUNTIME_DIR") + "/lucid-aod-backlight"')
+replace("Aod.qml", "function runRestore() {\n        if (root.dozing)",
+        "function runRestore() {\n        if (!root.manageBacklight || root.dozing)")
+replace("Prefs.qml", '"aodEnabled": true,', '"aodEnabled": false,')
+replace("Prefs.qml", 'property bool aodEnabled: true', 'property bool aodEnabled: false')
 
 # These defaults protect Nix/Home Manager-owned settings. They are integration
 # boundaries, NOT a sandbox: GUI actions and system services still need review.
@@ -329,21 +344,52 @@ fi''')
 replace("support/wallpaper/set-wallpaper.sh",
         '|| { [[ -n "$out" ]] && echo "warning: could not set the wallpaper on $out" >&2; }',
         '|| { echo "error: could not set the wallpaper on ${out:-all outputs}" >&2; return 1; }')
-replace("support/wallpaper/set-wallpaper.sh", '''if [[ "$MODE" == auto ]]; then
-    MODE=$("$LUCID_DIR/wallpaper-mode.sh" "$WALLPAPER" 2>/dev/null) || MODE=""
-    [[ "$MODE" == light || "$MODE" == dark ]] || MODE="$(cat "$CURRENT_MODE_FILE" 2>/dev/null || echo dark)"
-    [[ "$MODE" == light ]] || MODE=dark
-fi''', '# Nix wallpaper-only mode deliberately leaves the color mode unchanged.')
+# Upstream now prewarms palettes and can install one *before* changing the
+# wallpaper. Neither path may bypass the port's opt-in shell-only generator.
+replace("luciddocks/wallpaper-thumbs.sh", '''WALL_SCRIPT="$HOME/.config/hypr/scripts/wallpaper/set-wallpaper.sh"
+if [[ -x "$WALL_SCRIPT" ]]; then
+    ( "$WALL_SCRIPT" --warm ${LIVE:+--live} "$DIR" ) </dev/null &>/dev/null &
+fi''', '# Nix port does not prewarm upstream palettes.')
+replace("support/wallpaper/set-wallpaper.sh", '''    shift
+    warm_palettes "$@"
+    exit 0''', '    exit 0 # Nix port does not prewarm upstream palettes.')
+replace("support/wallpaper/set-wallpaper.sh", '''else
+    # decided here rather than by the shell afterwards: a second run to switch
+    # the mode would put the picture up again, dropping a video for its frame
+    # and pulling the picker back to a picture it has moved past. and before
+    # the picture goes up, so that its kept palette can go up with it
+    if [[ "$MODE" == auto ]]; then
+        MODE=$("$LUCID_DIR/wallpaper-mode.sh" "$WALLPAPER" 2>/dev/null) || MODE=""
+        [[ "$MODE" == light || "$MODE" == dark ]] || MODE="$(cat "$CURRENT_MODE_FILE" 2>/dev/null || echo dark)"
+        [[ "$MODE" == light ]] || MODE=dark
+    fi
+
+    # the request, for the colour stage below. the mtime is in there so that
+    # overwriting a wallpaper in place still counts as a change; nothing else
+    # about the request can move the palette. the file's own mtime is when the
+    # newest request came in, which is what settle waits on. written before the
+    # picture goes up: from here on no older run still at work can put its
+    # palette up over this one's
+    REQUEST=$(request_for "$CURRENT_THEME" "$MODE" "$WALLPAPER")
+    printf '%s\\n' "$REQUEST" > "$COLOUR_WANT"
+    put_kept
+fi''', 'fi')
 replace("support/wallpaper/set-wallpaper.sh", '''printf '%s' "$MODE" > "$CURRENT_MODE_FILE"''',
         '# Do not change current_mode: appearance is owned separately.')
+# Keep the background image-fit cache, but pass paths to the child as data.
 replace("support/wallpaper/set-wallpaper.sh",
-        '# the picture is up; everything below only re-derives colours, and that is what',
-        '# Nix boundary: optional shell palette only, never upstream app writers.\n'
-        'if [[ "${LUCID_ENABLE_WALLPAPER_COLORS:-0}" == 1 ]]; then\n'
-        '    "$LUCID_LIB_DIR/support/lucid/wallpaper-palette.py" "$WALLPAPER" \\\n'
-        '        || echo "warning: wallpaper applied, but Lucid colors could not be generated" >&2\n'
-        'fi\nexit 0\n\n'
-        '# the picture is up; everything below only re-derives colours, and that is what')
+        r'''bash -c "$(declare -f fit_key make_fit_copies); FIT_DIR='$FIT_DIR' FIT_SIZE='$FIT_SIZE' make_fit_copies \"\$@\"" _ "${FIT_TODO[@]}"''',
+        r'''FIT_DIR="$FIT_DIR" FIT_SIZE="$FIT_SIZE" bash -c "$(declare -f fit_key make_fit_copies); make_fit_copies \"\$@\"" _ "${FIT_TODO[@]}"''')
+marker = '# the picture is up, and so is its palette if it had one kept; everything below'
+text = path.read_text()
+if text.count(marker) != 1:
+    raise RuntimeError("set-wallpaper.sh: post-apply colour pipeline changed")
+path.write_text(text.split(marker, 1)[0] + '''# Nix boundary: optional shell palette only, never upstream app writers.
+if [[ "${LUCID_ENABLE_WALLPAPER_COLORS:-0}" == 1 ]]; then
+    "$LUCID_LIB_DIR/support/lucid/wallpaper-palette.py" "$WALLPAPER" \\
+        || echo "warning: wallpaper applied, but Lucid colors could not be generated" >&2
+fi
+''')
 replace("lucidlumen/lumen", "--portal) portal_on; exit 0 ;;",
         '--portal) echo "Portal routing is managed by NixOS, not this launcher." >&2; exit 1 ;;')
 replace("lucidlumen/lumen", "--portal-off) portal_off; exit 0 ;;",

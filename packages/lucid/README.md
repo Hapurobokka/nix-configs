@@ -11,8 +11,8 @@ Build checks do not validate live system-service integration or unlocking.
 
 ## Source and dependencies
 
-- Upstream release: [`v1.21.1`](https://github.com/Sn3akyy1/lucid/releases/tag/v1.21.1),
-  revision `15f13429bc59b4a97223bcfe5592735cb1eb92be`.
+- Upstream release: [`v1.21.2`](https://github.com/Sn3akyy1/lucid/releases/tag/v1.21.2),
+  revision `4c57a597208bf45474875111e0d1762eec049b2e`.
 - Lucid's lock-screen editor does not publish its layout or weather to SDDM.
   The login screen is managed separately.
 - `fetchgit` uses a partial, sparse checkout excluding `/wallpapers/`. That avoids
@@ -24,7 +24,10 @@ Build checks do not validate live system-service integration or unlocking.
   libraries and common runtime tools come from the existing nixpkgs pin.
 - Host services remain host services: this package does not enable networking,
   Bluetooth/OBEX, UPower, UDisks, GVfs, accountsservice, portals or PAM policies.
-  Optional integrations such as KDE Connect are not installed automatically.
+  It does not add a launcher for the new Print/Scan app or set up Spicetify.
+- The always-on display defaults off and requires Lucid idle management, which
+  the Home Manager service leaves disabled. Wallpaper palette prewarming is
+  disabled; optional shell colors still come from the port's Matugen helper.
 
 ## Entry points
 

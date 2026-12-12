@@ -84,14 +84,14 @@ let
 in
 stdenvNoCC.mkDerivation (finalAttrs: {
   pname = "lucid";
-  version = "1.21.1";
+  version = "1.21.2";
 
   # A normal GitHub archive includes over 1 GiB of optional wallpapers. A
   # partial, sparse fetch downloads the application without that collection.
   src = fetchgit {
     url = "https://github.com/Sn3akyy1/lucid.git";
-    rev = "15f13429bc59b4a97223bcfe5592735cb1eb92be"; # v1.21.1
-    hash = "sha256-oA1iPLUmWG9UMLWzOHdNpCyf+GCU5lhh1K39IzF2fTo=";
+    rev = "4c57a597208bf45474875111e0d1762eec049b2e"; # v1.21.2
+    hash = "sha256-A6Y63461dBvjbhYqCb1IxNdin0ldBQkjtYbWz71jY2I=";
     fetchSubmodules = false;
     sparseCheckout = [ "/*" "!/wallpapers/" ];
     nonConeMode = true;

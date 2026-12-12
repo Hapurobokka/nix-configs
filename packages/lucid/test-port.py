@@ -30,8 +30,12 @@ class PortTests(unittest.TestCase):
         cls.lib = cls.prefix / "share/lucid"
         shutil.copytree(source, cls.lib)
         if not already_patched:
+            # Nix store inputs are read-only; keep executable bits in the fixture.
+            cls.lib.chmod(cls.lib.stat().st_mode | 0o200)
+            for path in cls.lib.rglob("*"):
+                path.chmod(path.stat().st_mode | 0o200)
             subprocess.run([sys.executable, str(package / "patch-source.py"), str(cls.lib)],
-                           check=True, capture_output=True, text=True)
+                           check=True)
         cls.launcher = cls.prefix / "launcher"
         cls.launcher.write_text((package / "launcher.sh").read_text()
                                 .replace("@out@", str(cls.prefix))
@@ -98,6 +102,16 @@ elif [[ -n ${LUCID_TEST_OUTPUTS:-} ]]; then printf 'Monitor LUCID-TEST (ID 0):\\
             return;
 ''', text)
 
+    def test_always_on_display_requires_idle_opt_in_and_private_runtime_dir(self):
+        text = (self.lib / "Aod.qml").read_text()
+        self.assertIn('Quickshell.env("LUCID_MANAGE_IDLE") === "1" && !!Quickshell.env("XDG_RUNTIME_DIR")', text)
+        self.assertIn('readonly property bool enabled: root.manageBacklight && Prefs.loaded && Prefs.aodEnabled', text)
+        self.assertIn('if (!root.manageBacklight || root.dozing)', text)
+        self.assertNotIn('"/tmp"', text)
+        prefs = (self.lib / "Prefs.qml").read_text()
+        self.assertIn('"aodEnabled": false', prefs)
+        self.assertIn('property bool aodEnabled: false', prefs)
+
     def test_lock_release_requires_password_authentication(self):
         text = (self.lib / "Lockscreen.qml").read_text()
         self.assertIn('readonly property string pamConfig: "lucid-lock"', text)
@@ -120,6 +134,7 @@ elif [[ -n ${LUCID_TEST_OUTPUTS:-} ]]; then printf 'Monitor LUCID-TEST (ID 0):\\
         surface = (self.lib / "lucidlock/Lock.qml").read_text()
         self.assertIn('onSecureChanged: Lockscreen.secure = secure', surface)
         self.assertIn('color: "black"', surface)
+        self.assertRegex(surface, r'LockSurface \{[^}]+primary: true')
         self.assertNotIn('"transparent"', surface)
         self.assertIn('return; // Keep session_lock_xray disabled.', text)
 
@@ -234,6 +249,17 @@ elif [[ -n ${LUCID_TEST_OUTPUTS:-} ]]; then printf 'Monitor LUCID-TEST (ID 0):\\
             self.assertEqual((self.config / name).read_text(), "managed settings sentinel")
         args = Path(self.env["LUCID_TEST_WALL_LOG"]).read_bytes().split(b"\0")[:-1]
         self.assertEqual(args[:2], [b"img", os.fsencode(image)])
+
+    def test_wallpaper_warm_does_not_apply_a_wallpaper_or_generate_colors(self):
+        image, cache = self.wallpaper_fixture()
+        before = sorted(cache.rglob("*"))
+        self.env.update(LUCID_ENABLE_WALLPAPER_COLORS="1", LUCID_LIB_DIR=str(self.lib))
+        result = self.wallpaper("--warm", "--live", str(image))
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(sorted(cache.rglob("*")), before)
+        self.assertFalse(Path(self.env["LUCID_TEST_WALL_LOG"]).exists())
+        self.assertFalse(Path(self.env["LUCID_TEST_FORBIDDEN"]).exists())
+        self.assertNotIn("--warm", (self.lib / "luciddocks/wallpaper-thumbs.sh").read_text())
 
     def test_matugen_failure_does_not_undo_successful_wallpaper(self):
         image, cache = self.wallpaper_fixture()
